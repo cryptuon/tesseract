@@ -170,18 +170,61 @@ impl StateManager {
                 block_number,
                 tx_hash,
                 ..
-            } => (*chain_id, *block_number, format!("{:?}", tx_hash)),
-            ContractEvent::TransactionReady {
+            }
+            | ContractEvent::TransactionReady {
+                chain_id,
+                block_number,
+                tx_hash,
+                ..
+            }
+            | ContractEvent::TransactionFailed {
+                chain_id,
+                block_number,
+                tx_hash,
+                ..
+            }
+            | ContractEvent::TransactionRevealed {
+                chain_id,
+                block_number,
+                tx_hash,
+                ..
+            }
+            | ContractEvent::TransactionRefunded {
+                chain_id,
+                block_number,
+                tx_hash,
+                ..
+            }
+            | ContractEvent::SwapGroupCreated {
+                chain_id,
+                block_number,
+                tx_hash,
+                ..
+            }
+            | ContractEvent::SwapGroupCompleted {
+                chain_id,
+                block_number,
+                tx_hash,
+                ..
+            }
+            | ContractEvent::EmergencyPause {
+                chain_id,
+                block_number,
+                tx_hash,
+                ..
+            }
+            | ContractEvent::EmergencyUnpause {
+                chain_id,
+                block_number,
+                tx_hash,
+                ..
+            }
+            | ContractEvent::Unknown {
                 chain_id,
                 block_number,
                 tx_hash,
                 ..
             } => (*chain_id, *block_number, format!("{:?}", tx_hash)),
-            _ => {
-                // Extract common fields
-                let chain_id = event.chain_id();
-                (chain_id, 0, String::new())
-            }
         };
 
         sqlx::query(
@@ -319,6 +362,7 @@ impl StateManager {
     }
 
     /// Update submission status
+    #[allow(dead_code)] // Scaffolded DB update; not yet wired.
     pub async fn update_submission_status(
         &self,
         ethereum_tx_hash: &str,

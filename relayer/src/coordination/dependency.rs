@@ -181,6 +181,7 @@ impl DependencyGraph {
     }
 
     /// Get transaction by ID
+    #[allow(dead_code)] // Useful for API/status queries; not yet wired.
     pub async fn get_transaction(&self, tx_id: &[u8; 32]) -> Option<PendingTransaction> {
         self.transactions.read().await.get(tx_id).cloned()
     }

@@ -10,4 +10,4 @@ pub mod dependency;
 pub mod engine;
 
 pub use dependency::PendingTransaction;
-pub use engine::CoordinationEngine;
+pub use engine::{resolve_chain_for_rollup, CoordinationEngine};

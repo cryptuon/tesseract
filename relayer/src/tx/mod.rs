@@ -4,4 +4,4 @@ mod gas;
 mod nonce;
 mod sender;
 
-pub use sender::TransactionSender;
+pub use sender::{encode_resolve_dependency, TransactionSender};

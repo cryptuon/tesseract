@@ -80,6 +80,7 @@ impl RelayerError {
     }
 
     /// Check if error should trigger an alert
+    #[allow(dead_code)] // Scaffolded alerting hook.
     pub fn should_alert(&self) -> bool {
         matches!(
             self,

@@ -16,6 +16,13 @@ use std::time::Duration;
 use tokio::time::timeout;
 use tracing::{error, info, warn};
 
+/// ABI-encode `resolve_dependency(bytes32)`.
+pub fn encode_resolve_dependency(tx_id: &[u8; 32]) -> Vec<u8> {
+    let mut data = crate::events::resolve_dependency_selector().to_vec();
+    data.extend_from_slice(tx_id);
+    data
+}
+
 /// Transaction sender with comprehensive retry and error handling
 pub struct TransactionSender {
     /// Chain manager
@@ -132,10 +139,7 @@ impl TransactionSender {
             .parse()
             .map_err(|e| RelayerError::Config(format!("Invalid contract address: {}", e)))?;
 
-        // Encode function call: resolve_dependency(bytes32 tx_id)
-        // Function selector: keccak256("resolve_dependency(bytes32)")[:4]
-        let mut data = vec![0x12, 0x34, 0x56, 0x78]; // Placeholder selector
-        data.extend_from_slice(tx_id);
+        let data = encode_resolve_dependency(tx_id);
 
         let mut tx = TransactionRequest::new()
             .to(contract_address)
@@ -258,6 +262,7 @@ impl TransactionSender {
     }
 
     /// Speed up a stuck transaction
+    #[allow(dead_code)] // Scaffolded stuck-tx handling; not yet wired.
     pub async fn speed_up(
         &self,
         chain_id: u64,
@@ -278,6 +283,7 @@ impl TransactionSender {
     }
 
     /// Rebuild transaction with new gas price
+    #[allow(dead_code)] // Scaffolded stuck-tx handling; not yet wired.
     fn rebuild_tx_with_gas(
         &self,
         tx: &TypedTransaction,
@@ -333,6 +339,7 @@ impl TransactionSender {
     }
 
     /// Get wallet balance on a chain
+    #[allow(dead_code)] // Scaffolded balance monitoring; not yet wired.
     pub async fn get_balance(&self, chain_id: u64) -> RelayerResult<U256> {
         let provider = self.chain_manager.get_provider(chain_id)?;
         provider
@@ -346,7 +353,24 @@ impl TransactionSender {
     }
 
     /// Get wallet address
+    #[allow(dead_code)] // Scaffolded; not yet wired.
     pub fn wallet_address(&self) -> Address {
         self.wallet.address()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::encode_resolve_dependency;
+
+    #[test]
+    fn resolve_dependency_calldata_matches_selector_and_tx_id() {
+        let tx_id = [0x42u8; 32];
+        let calldata = encode_resolve_dependency(&tx_id);
+
+        let expected_selector = &ethers::utils::keccak256(b"resolve_dependency(bytes32)")[..4];
+        assert_eq!(&calldata[..4], expected_selector);
+        assert_eq!(&calldata[4..], &tx_id[..]);
+        assert_eq!(calldata.len(), 36);
     }
 }

@@ -7,6 +7,7 @@ use ethers::types::U256;
 use tracing::debug;
 
 /// Gas estimator for transactions
+#[allow(dead_code)] // Scaffolded gas tuning helpers; used by sender.
 pub struct GasEstimator {
     /// Buffer percentage for gas limit (e.g., 20 = 20% buffer)
     gas_limit_buffer_percent: u64,
@@ -65,6 +66,7 @@ impl GasEstimator {
     }
 
     /// Calculate speed-up gas price for stuck transaction
+    #[allow(dead_code)] // Scaffolded stuck-tx handling.
     pub fn speed_up_gas_price(&self, current: &GasPrice, factor: u64) -> GasPrice {
         match current {
             GasPrice::Legacy(price) => GasPrice::Legacy(*price * factor / 100),
@@ -79,6 +81,7 @@ impl GasEstimator {
     }
 
     /// Calculate total cost in wei
+    #[allow(dead_code)] // Scaffolded cost estimation helper.
     pub fn calculate_cost(gas_limit: U256, gas_price: &GasPrice) -> U256 {
         match gas_price {
             GasPrice::Legacy(price) => gas_limit * *price,

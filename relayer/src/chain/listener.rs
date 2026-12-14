@@ -44,7 +44,7 @@ impl ChainListener {
             .await
             .unwrap_or(0);
 
-        let event_parser = EventParser::new(&config.contract_address)?;
+        let event_parser = EventParser::new(&config.contract_address, config.chain_id)?;
 
         Ok(Self {
             config,
@@ -57,6 +57,7 @@ impl ChainListener {
     }
 
     /// Get chain ID
+    #[allow(dead_code)] // Exposed for listener management.
     pub fn chain_id(&self) -> u64 {
         self.config.chain_id
     }

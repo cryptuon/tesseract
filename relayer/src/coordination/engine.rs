@@ -13,6 +13,21 @@ use tokio::sync::RwLock;
 use tokio::time::{interval, Duration};
 use tracing::{debug, error, info, warn};
 
+/// Map a rollup/contract address to a configured chain ID.
+pub fn resolve_chain_for_rollup(
+    rollup: &ethers::types::Address,
+    chains: &[(u64, String, String)],
+) -> Option<u64> {
+    let needle = format!("{:?}", rollup).to_lowercase();
+    chains.iter().find_map(|(id, contract, coordinator)| {
+        if contract.to_lowercase() == needle || coordinator.to_lowercase() == needle {
+            Some(*id)
+        } else {
+            None
+        }
+    })
+}
+
 /// Cross-chain coordination engine
 pub struct CoordinationEngine {
     /// Chain manager for multi-chain access
@@ -131,50 +146,19 @@ impl CoordinationEngine {
                 self.handle_transaction_ready(chain_id, tx_id).await?;
             }
 
-            ContractEvent::DependencyResolved {
-                chain_id,
-                tx_id,
-                dependency_id,
-                ..
-            } => {
-                self.handle_dependency_resolved(chain_id, tx_id, dependency_id)
-                    .await?;
-            }
-
-            ContractEvent::TransactionExecuted { tx_id, .. } => {
-                self.dependency_graph.mark_finalized(&tx_id).await;
-                info!("Transaction {:?} executed successfully", hex::encode(tx_id));
-            }
-
             ContractEvent::TransactionFailed { tx_id, reason, .. } => {
                 self.dependency_graph.mark_failed(&tx_id).await;
                 warn!("Transaction {:?} failed: {}", hex::encode(tx_id), reason);
             }
 
-            ContractEvent::SwapFillCreated {
-                chain_id,
-                order_id,
-                fill_id,
-                ..
-            } => {
-                self.handle_swap_fill(chain_id, order_id, fill_id).await?;
-            }
-
-            ContractEvent::ContractPaused { chain_id, .. } => {
+            ContractEvent::EmergencyPause { chain_id, .. } => {
                 warn!("Contract paused on chain {}", chain_id);
                 crate::metrics::record_contract_paused(chain_id);
             }
 
-            ContractEvent::CircuitBreakerTriggered {
-                chain_id,
-                failure_count,
-                ..
-            } => {
-                error!(
-                    "Circuit breaker triggered on chain {} after {} failures",
-                    chain_id, failure_count
-                );
-                crate::metrics::record_circuit_breaker(chain_id);
+            ContractEvent::EmergencyUnpause { chain_id, .. } => {
+                info!("Contract unpaused on chain {}", chain_id);
+                crate::metrics::record_contract_unpaused(chain_id);
             }
 
             _ => {
@@ -201,16 +185,15 @@ impl CoordinationEngine {
             origin_chain
         );
 
-        // Determine target chain from rollup address
-        // In production, we'd have a mapping of rollup addresses to chain IDs
         let target_chain = self.resolve_target_chain(&target_rollup)?;
+        let (dependency_id, swap_group_id) = self.fetch_tx_metadata(origin_chain, &tx_id).await;
 
         let pending_tx = PendingTransaction {
             tx_id,
             origin_chain,
             target_chain,
-            dependency_id: None, // Will be set when we query the contract
-            swap_group_id: None,
+            dependency_id,
+            swap_group_id,
             state: TransactionState::Buffered,
             created_at: timestamp,
         };
@@ -238,45 +221,44 @@ impl CoordinationEngine {
         Ok(())
     }
 
-    /// Handle dependency resolution
-    async fn handle_dependency_resolved(
+    /// Fetch dependency/swap-group metadata for a buffered tx from the origin chain.
+    async fn fetch_tx_metadata(
         &self,
-        _chain_id: u64,
-        tx_id: [u8; 32],
-        dependency_id: [u8; 32],
-    ) -> RelayerResult<()> {
-        info!(
-            "Dependency resolved: {} -> {}",
-            hex::encode(dependency_id),
-            hex::encode(tx_id)
-        );
+        origin_chain: u64,
+        tx_id: &[u8; 32],
+    ) -> (Option<[u8; 32]>, Option<[u8; 32]>) {
+        let provider = match self.chain_manager.get_provider(origin_chain) {
+            Ok(p) => p,
+            Err(e) => {
+                warn!("No provider for chain {}: {}", origin_chain, e);
+                return (None, None);
+            }
+        };
 
-        // The dependent transaction can now proceed
-        self.dependency_graph.mark_ready(&tx_id).await;
-        Ok(())
-    }
-
-    /// Handle swap fill - coordinate the cross-chain legs
-    async fn handle_swap_fill(
-        &self,
-        chain_id: u64,
-        order_id: [u8; 32],
-        fill_id: [u8; 32],
-    ) -> RelayerResult<()> {
-        info!(
-            "Swap fill created: order {} fill {} on chain {}",
-            hex::encode(order_id),
-            hex::encode(fill_id),
-            chain_id
-        );
-
-        // In a full implementation, we would:
-        // 1. Look up the swap order details
-        // 2. Create corresponding transactions on target chains
-        // 3. Coordinate atomic execution
-
-        crate::metrics::record_swap_fill(chain_id);
-        Ok(())
+        match provider.get_buffered_transaction(tx_id).await {
+            Ok(info) => {
+                let dep = if info.dependency_tx_id == [0u8; 32] {
+                    None
+                } else {
+                    Some(info.dependency_tx_id)
+                };
+                let group = if info.swap_group_id == [0u8; 32] {
+                    None
+                } else {
+                    Some(info.swap_group_id)
+                };
+                (dep, group)
+            }
+            Err(e) => {
+                warn!(
+                    "Failed to fetch buffered tx {} on chain {}: {}",
+                    hex::encode(tx_id),
+                    origin_chain,
+                    e
+                );
+                (None, None)
+            }
+        }
     }
 
     /// Process pending transactions
@@ -320,11 +302,27 @@ impl CoordinationEngine {
         Ok(())
     }
 
-    /// Resolve target chain from rollup address
-    fn resolve_target_chain(&self, _rollup: &ethers::types::Address) -> RelayerResult<u64> {
-        // In production, maintain a mapping of rollup addresses to chain IDs
-        // For now, return a default
-        Ok(1) // Ethereum mainnet
+    /// Resolve target chain from a rollup/contract address.
+    ///
+    /// Matches configured contract/coordinator addresses (case-insensitive).
+    /// Returns an error when no configured chain owns the rollup address.
+    fn resolve_target_chain(&self, rollup: &ethers::types::Address) -> RelayerResult<u64> {
+        let mut candidates = Vec::new();
+        for id in self.chain_manager.connected_chains() {
+            if let Ok(provider) = self.chain_manager.get_provider(id) {
+                candidates.push((
+                    id,
+                    provider.contract_address().to_string(),
+                    provider.coordinator_address().to_string(),
+                ));
+            }
+        }
+        resolve_chain_for_rollup(rollup, &candidates).ok_or_else(|| {
+            crate::error::RelayerError::Config(format!(
+                "unknown target rollup address: {:?}",
+                rollup
+            ))
+        })
     }
 
     /// Cleanup old data
@@ -344,5 +342,29 @@ impl CoordinationEngine {
     pub async fn stop(&self) {
         *self.shutdown.write().await = true;
         info!("Coordination engine shutdown initiated");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_chain_for_rollup;
+    use ethers::types::Address;
+    use std::str::FromStr;
+
+    #[test]
+    fn resolve_target_chain_uses_configuration() {
+        let rollup = Address::from_str("0x00000000000000000000000000000000000000aa").unwrap();
+        let chains = vec![
+            (1u64, "0x00000000000000000000000000000000000000bb".to_string(), "0x0".to_string()),
+            (42161u64, "0x00000000000000000000000000000000000000aa".to_string(), "0x0".to_string()),
+        ];
+        assert_eq!(resolve_chain_for_rollup(&rollup, &chains), Some(42161));
+    }
+
+    #[test]
+    fn resolve_target_chain_errors_on_unknown_rollup() {
+        let rollup = Address::from_str("0x00000000000000000000000000000000000000cc").unwrap();
+        let chains = vec![(1u64, "0x00000000000000000000000000000000000000aa".to_string(), "0x0".to_string())];
+        assert_eq!(resolve_chain_for_rollup(&rollup, &chains), None);
     }
 }

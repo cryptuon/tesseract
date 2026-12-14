@@ -12,7 +12,7 @@ pub mod provider;
 
 pub use finality::FinalityTracker;
 pub use listener::ChainListener;
-pub use provider::{ChainProvider, GasPrice};
+pub use provider::{BufferedTransactionInfo, ChainProvider, GasPrice};
 
 use crate::config::Settings;
 use crate::error::{RelayerError, RelayerResult};

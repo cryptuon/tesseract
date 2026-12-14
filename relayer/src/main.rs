@@ -3,11 +3,9 @@
 //! This relayer monitors TesseractBuffer contracts across multiple chains and
 //! coordinates atomic transaction execution for cross-chain swaps.
 //!
-//! Status: scaffold. Event decoding and the resolve_dependency call encoding
-//! still use placeholder topics/selectors, so many helpers below are not wired
-//! into the main loop yet. `dead_code` is allowed crate-wide until that wiring
-//! lands; remove this allow as part of that work.
-#![allow(dead_code)]
+//! Status: scaffold. Event decoding and resolve_dependency calldata are wired
+//! for the TesseractBuffer event/call path; some auxiliary helpers remain
+//! scaffolded until the runtime loop uses them.
 
 use anyhow::Result;
 use std::sync::Arc;
