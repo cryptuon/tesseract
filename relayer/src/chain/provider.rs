@@ -3,10 +3,10 @@
 use crate::config::{ChainConfig, GasPriceStrategy};
 use crate::error::{RelayerError, RelayerResult};
 
+use ethers::abi::{decode, ParamType};
 use ethers::prelude::*;
 use ethers::providers::{Http, Provider, Ws};
 use ethers::types::transaction::eip2718::TypedTransaction;
-use ethers::abi::{decode, ParamType};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 use tokio::sync::RwLock;
@@ -275,19 +275,23 @@ impl ChainProvider {
         &self,
         tx_id: &[u8; 32],
     ) -> RelayerResult<BufferedTransactionInfo> {
-        let contract_address: Address = self.config.contract_address.parse().map_err(|e| {
-            RelayerError::Config(format!("Invalid contract address: {}", e))
-        })?;
+        let contract_address: Address = self
+            .config
+            .contract_address
+            .parse()
+            .map_err(|e| RelayerError::Config(format!("Invalid contract address: {}", e)))?;
 
         let selector = ethers::utils::keccak256(b"get_transaction(bytes32)");
         let mut data = selector[..4].to_vec();
         data.extend_from_slice(tx_id);
 
-        let tx = TypedTransaction::Legacy(TransactionRequest::new().to(contract_address).data(data));
+        let tx =
+            TypedTransaction::Legacy(TransactionRequest::new().to(contract_address).data(data));
 
-        let raw = self.http().call(&tx, None).await.map_err(|e| {
-            RelayerError::Contract(format!("get_transaction call failed: {}", e))
-        })?;
+        let raw =
+            self.http().call(&tx, None).await.map_err(|e| {
+                RelayerError::Contract(format!("get_transaction call failed: {}", e))
+            })?;
 
         BufferedTransactionInfo::decode(&raw)
     }
@@ -355,20 +359,20 @@ impl BufferedTransactionInfo {
     pub fn decode(raw: &[u8]) -> RelayerResult<Self> {
         let tokens = decode(
             &[ParamType::Tuple(vec![
-                ParamType::Address,      // origin_rollup
-                ParamType::Address,      // target_rollup
-                ParamType::Bytes,        // payload
+                ParamType::Address,        // origin_rollup
+                ParamType::Address,        // target_rollup
+                ParamType::Bytes,          // payload
                 ParamType::FixedBytes(32), // dependency_tx_id
-                ParamType::Uint(256),    // timestamp
-                ParamType::Uint(8),      // state enum
-                ParamType::Uint(256),    // expiry
-                ParamType::Uint(256),    // confirmations
+                ParamType::Uint(256),      // timestamp
+                ParamType::Uint(8),        // state enum
+                ParamType::Uint(256),      // expiry
+                ParamType::Uint(256),      // confirmations
                 ParamType::FixedBytes(32), // commitment_hash
-                ParamType::Uint(256),    // reveal_deadline
-                ParamType::Address,      // creator
-                ParamType::Address,      // refund_recipient
+                ParamType::Uint(256),      // reveal_deadline
+                ParamType::Address,        // creator
+                ParamType::Address,        // refund_recipient
                 ParamType::FixedBytes(32), // swap_group_id
-                ParamType::Uint(256),    // creation_block
+                ParamType::Uint(256),      // creation_block
             ])],
             raw,
         )

@@ -355,8 +355,16 @@ mod tests {
     fn resolve_target_chain_uses_configuration() {
         let rollup = Address::from_str("0x00000000000000000000000000000000000000aa").unwrap();
         let chains = vec![
-            (1u64, "0x00000000000000000000000000000000000000bb".to_string(), "0x0".to_string()),
-            (42161u64, "0x00000000000000000000000000000000000000aa".to_string(), "0x0".to_string()),
+            (
+                1u64,
+                "0x00000000000000000000000000000000000000bb".to_string(),
+                "0x0".to_string(),
+            ),
+            (
+                42161u64,
+                "0x00000000000000000000000000000000000000aa".to_string(),
+                "0x0".to_string(),
+            ),
         ];
         assert_eq!(resolve_chain_for_rollup(&rollup, &chains), Some(42161));
     }
@@ -364,7 +372,11 @@ mod tests {
     #[test]
     fn resolve_target_chain_errors_on_unknown_rollup() {
         let rollup = Address::from_str("0x00000000000000000000000000000000000000cc").unwrap();
-        let chains = vec![(1u64, "0x00000000000000000000000000000000000000aa".to_string(), "0x0".to_string())];
+        let chains = vec![(
+            1u64,
+            "0x00000000000000000000000000000000000000aa".to_string(),
+            "0x0".to_string(),
+        )];
         assert_eq!(resolve_chain_for_rollup(&rollup, &chains), None);
     }
 }

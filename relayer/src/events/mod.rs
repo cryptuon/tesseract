@@ -165,14 +165,12 @@ pub mod topics {
         pub static ref TRANSACTION_READY: H256 = topic("TransactionReady(bytes32,uint256)");
         pub static ref TRANSACTION_FAILED: H256 =
             topic("TransactionFailed(bytes32,string,uint256)");
-        pub static ref TRANSACTION_REVEALED: H256 =
-            topic("TransactionRevealed(bytes32,uint256)");
+        pub static ref TRANSACTION_REVEALED: H256 = topic("TransactionRevealed(bytes32,uint256)");
         pub static ref TRANSACTION_REFUNDED: H256 =
             topic("TransactionRefunded(bytes32,address,uint256)");
         pub static ref SWAP_GROUP_CREATED: H256 =
             topic("SwapGroupCreated(bytes32,address,uint256)");
-        pub static ref SWAP_GROUP_COMPLETED: H256 =
-            topic("SwapGroupCompleted(bytes32,uint256)");
+        pub static ref SWAP_GROUP_COMPLETED: H256 = topic("SwapGroupCompleted(bytes32,uint256)");
         pub static ref EMERGENCY_PAUSE: H256 = topic("EmergencyPause(address,uint256)");
         pub static ref EMERGENCY_UNPAUSE: H256 = topic("EmergencyUnpause(address,uint256)");
     }
@@ -444,7 +442,7 @@ impl EventParser {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ethers::types::{Bytes, H256, Log, U64, U256};
+    use ethers::types::{Bytes, Log, H256, U256, U64};
 
     fn addr(n: u8) -> Address {
         Address::from([n; 20])
@@ -592,7 +590,9 @@ mod tests {
         let parsed = parser().parse_log(&log).unwrap();
         match parsed {
             ContractEvent::TransactionRevealed {
-                tx_id: got, revealed_at, ..
+                tx_id: got,
+                revealed_at,
+                ..
             } => {
                 assert_eq!(got, tx_id);
                 assert_eq!(revealed_at, 123);
