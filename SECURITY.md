@@ -1,38 +1,39 @@
 # Security Policy
 
+Tesseract is alpha software. The contracts have not been audited and are not deployed with real funds.
+
 ## Reporting a vulnerability
 
-If you believe you've found a security vulnerability, please report it privately to **me@dipankar.name** rather than opening a public issue. Expect an initial acknowledgement within 48 hours.
+Please do **not** open a public issue, discussion or pull request for a security problem.
 
-When reporting, please include:
+1. **Preferred:** use GitHub private vulnerability reporting. Go to the [Security tab](https://github.com/cryptuon/tesseract/security) and choose **Report a vulnerability**.
+2. **Fallback:** email **contact@cryptuon.com** with the subject line `SECURITY: tesseract`.
 
-- A description of the vulnerability and its potential impact
-- Steps to reproduce, or a proof-of-concept where possible
-- The affected version (or commit) of the project
-- Any mitigations or workarounds you've identified
+Expect an initial acknowledgement within 72 hours.
+
+Please include:
+
+- A description of the vulnerability and its impact (for example: a leg can be marked READY without its dependency, a refund can be claimed twice, the relayer can be tricked into resolving the wrong transaction)
+- Steps to reproduce, ideally a failing test in `tests/` or a script against a local Anvil node
+- The commit you tested
+- Any mitigation you have in mind
 
 ## Coordinated disclosure
 
-We'll work with you to understand the issue, assess severity, and prepare a fix. We ask that you:
+We will work with you to confirm the issue, agree on severity, and prepare a fix. We ask that you:
 
-- Give a reasonable window for a fix to land before any public disclosure
-- Avoid testing against shared infrastructure, third-party services, or other users' data
-- Don't use the vulnerability beyond what's needed to demonstrate it
+- Give us a reasonable window to ship a fix before public disclosure
+- Test only against local chains (py-evm, Anvil) or your own testnet deployments, never against other people's contracts or infrastructure
+- Do not use a vulnerability beyond what is needed to demonstrate it
 
-Once a fix is shipped, we're happy to credit the reporter in release notes unless they prefer to remain anonymous.
+We credit reporters in the release notes unless they prefer to stay anonymous. There is no bug bounty at this time.
 
 ## Scope
 
-This policy covers the source code in this repository. It does not cover:
+In scope: the Vyper contracts in `contracts/`, the Rust relayer in `relayer/`, and the deployment and operations scripts in `scripts/`.
 
-- Third-party dependencies (please report those upstream first)
-- Issues in user infrastructure caused by misconfiguration
-- Vulnerabilities that require physical access to the system
+Out of scope: third-party dependencies (please report upstream first), the documentation and marketing websites, and issues caused by misconfigured user infrastructure.
 
 ## Supported versions
 
-This project is under active development. Security fixes are typically applied to the `main` branch and the most recent tagged release. Older versions may not receive backports unless specifically requested.
-
-## Out-of-scope research
-
-We don't operate a bug bounty program. Reports are appreciated, and credit is given for valid findings, but we don't offer monetary rewards at this time.
+Fixes land on `main`. There are no tagged releases yet.
