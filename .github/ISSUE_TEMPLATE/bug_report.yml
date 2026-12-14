@@ -1,0 +1,43 @@
+name: Bug report
+description: Something in tesseract does not work as documented
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Security problems go through private vulnerability reporting (Security tab), never a public issue. Questions go to Discussions Q&A.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead. Paste errors as text.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: The smallest set of commands or code that shows the problem. Never include private keys, keypairs, RPC API keys or passwords.
+      placeholder: |
+        1.
+        2.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Commit
+      description: git rev-parse --short HEAD
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Environment
+      description: OS, Python and uv versions, Vyper version, Rust toolchain (for the relayer), Anvil version (for integration tests)
+  - type: textarea
+    id: tests
+    attributes:
+      label: Test output (optional)
+      description: Output of `uv run pytest tests/ -v` if relevant
+      render: text
