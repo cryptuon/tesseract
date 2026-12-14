@@ -7,24 +7,26 @@
 
 **[🌐 Site](https://tesseract.cryptuon.com/) · [📚 Docs](https://docs.cryptuon.com/tesseract/) · [🗺️ Roadmap](ROADMAP.md) · [🔬 Cryptuon Research](https://github.com/cryptuon)**
 
-**Tesseract is the atomic-execution layer for cross-chain agents and DeFi on Ethereum L2s.** It coordinates all-or-nothing token swaps across rollups — every leg resolves everywhere, or every leg refunds everywhere — with no bridges, no wrapped assets, and no custodial vaults. Vyper smart contracts and a high-performance Rust relayer enforce atomicity on-chain, with commit-reveal MEV protection, flash-loan resistance, and deadline-bounded atomic swap groups.
+**Tesseract is a cross-rollup atomic swap coordination protocol for Ethereum L2s.** Each rollup runs a `TesseractBuffer` contract that records swap legs, hides payloads with commit-reveal, enforces a minimum block delay before resolution, and groups legs into deadline-bounded swap groups. A relayer watches the buffers and resolves legs once every leg in a group is ready.
 
-Tesseract is built on the research paper [*Towards Universal Atomic Composability: A Formal Model for Multi-Rollup Environments on Ethereum*](docs/a16z-startup-school/) (Dipankar Sarkar, Cryptuon Research — recognized by the **a16z Crypto Startup School**). See [ROADMAP.md](ROADMAP.md) for the vision and the cheapest path to production.
+> **Status: alpha, not audited, not deployed.** The Vyper contracts compile and have a py-evm test suite. The Rust relayer is a scaffold: event decoding and call encoding are still placeholders ([#7](https://github.com/cryptuon/tesseract/issues/7)), so the end-to-end flow does not run yet. Cross-rollup atomicity currently depends on the relayer that holds `RESOLVE_ROLE`; there is no on-chain cross-rollup proof. Do not use with real funds.
 
-## Why this matters for cross-chain agents
+Tesseract is based on the research paper *Towards Universal Atomic Composability: A Formal Model for Multi-Rollup Environments on Ethereum* (Dipankar Sarkar, Cryptuon Research); the pitch deck is in [docs/a16z-startup-school/](docs/a16z-startup-school/). See [ROADMAP.md](ROADMAP.md) for direction.
 
-The 2026 on-chain economy is increasingly agentic: autonomous agents and intent solvers operate across many L2s at once, executing strategies that span Base, Optimism, Arbitrum, and beyond in a single logical action. That world needs **atomic composability** — the guarantee that a multi-chain action either happens completely or not at all. Bridges cannot provide it: they move assets through custodial locks and wrapped IOUs, leaving an agent stranded mid-flight if one leg fails.
+## Why cross-rollup atomicity matters
 
-Tesseract gives cross-chain agents exactly the primitive they need — an **intent-style, all-or-nothing outcome** enforced by on-chain contracts rather than by a trusted party:
+Agents, intent solvers and DeFi protocols increasingly act across several L2s in one logical action. If one leg lands and another does not, the actor is left holding a half-finished position. Tesseract's goal is an all-or-nothing outcome for a group of legs on different rollups.
 
-- **Atomicity as a settlement guarantee.** An agent expresses a cross-rollup action as an atomic swap group bound by a shared `swap_group_id`. Every leg resolves within the deadline window, or every leg becomes refundable. There is no partial fill, no stranded collateral, and no half-finished route to unwind.
-- **Intent in, outcome out.** The agent declares what it wants (give X on chain A, receive Y on chain B, within N seconds) and Tesseract's Buffer → Resolve → Execute protocol delivers that outcome or cleanly refunds. The coordination window is configurable from 5 to 300 seconds (default 30s), so agents can tune latency against safety per action.
-- **MEV protection by construction.** Each leg is committed as `keccak(payload ‖ secret)` and revealed only after inclusion, so searchers and sequencers cannot front-run an agent's cross-chain intent. A ≥2-block reveal→resolve delay also makes single-block flash-loan attacks structurally impossible.
-- **No new trust surface.** No bridge multisig, no validator quorum, no external chain. Assets stay native on each rollup and the relayer only *submits* transactions — it can never *authorize* resolution. Agents inherit each L2's security, nothing more.
+What the contracts do today, and what they do not:
 
-For a DeFi protocol, an intent solver, or an autonomous cross-chain agent, this is the difference between "I hope all my legs land" and "the protocol guarantees they either all land or all refund."
+- **Swap groups.** Legs share a `swap_group_id` (up to 4 legs per group on one buffer). `expire_swap_group` marks every unfinished leg in a group as expired once any leg passes its deadline. Groups are tracked per contract, so linking legs on *different* rollups is the relayer's job.
+- **Commit-reveal.** A leg can be buffered as `keccak(payload ‖ secret)` and revealed later, so the payload bytes are not visible at buffering time. The contract stores the payload; it does not execute it, and the commitment is not yet bound to the tx id or chain ([#9](https://github.com/cryptuon/tesseract/issues/9)).
+- **Resolution delay.** `resolve_dependency` requires at least 2 blocks (`MIN_RESOLUTION_DELAY`) after buffering, so buffering and resolving cannot happen in the same block.
+- **Trust model.** Accounts holding `RESOLVE_ROLE` decide when a leg is ready or executed. There is no bridge multisig, but there is also no cross-rollup proof yet, so the relayer operator is trusted for cross-chain atomicity. Refunds are state changes (`REFUNDED`); the buffer holds no funds. See the RFC discussion on the trust model.
 
-## Use Cases
+## Intended use cases
+
+These are design targets; none of them runs end-to-end yet.
 
 ### Cross-Chain Agent & Intent Execution
 Give autonomous agents and intent solvers all-or-nothing cross-rollup execution:
@@ -32,13 +34,6 @@ Give autonomous agents and intent solvers all-or-nothing cross-rollup execution:
 - **Intent Settlement**: Declare a desired cross-chain outcome and deadline; Tesseract resolves it atomically or refunds cleanly
 - **Solver Networks**: Solvers coordinate multi-leg fills across rollups without exposing fillable intents to MEV
 - **Automated Rebalancing**: Bots rebalance positions across L2s atomically, with no bridge and no stranded-capital risk
-
-### Cross-Chain DeFi Operations
-Execute atomic transactions across multiple rollups for DeFi protocols:
-- **Arbitrage**: Execute simultaneous trades across Ethereum, Polygon, and Arbitrum
-- **Liquidity Management**: Rebalance liquidity pools across multiple chains atomically
-- **Cross-Chain Lending**: Coordinate collateral deposits and borrows across rollups
-- **Multi-Chain Governance**: Execute governance decisions across multiple networks
 
 ### Cross-Chain DeFi Operations
 Execute atomic transactions across multiple rollups for DeFi protocols:
@@ -69,13 +64,13 @@ git clone https://github.com/cryptuon/tesseract.git
 cd tesseract
 uv sync
 
-# Verify contract compilation (7 contracts)
+# Verify contract compilation
 uv run pytest tests/test_compilation.py -v
 
 # Run full test suite
 uv run pytest tests/ -v
 
-# Deploy to testnet
+# Deploy to a testnet (needs your own RPC URL and a throwaway testnet key)
 uv run python scripts/deploy_simple.py sepolia
 ```
 
@@ -83,23 +78,21 @@ uv run python scripts/deploy_simple.py sepolia
 
 ## Core Features
 
-### DeFi Security
-- **MEV Protection**: Commit-reveal scheme prevents front-running and sandwich attacks
-- **Flash Loan Resistance**: Minimum 2-block delay before transaction resolution
-- **Atomic Swap Groups**: Multi-leg swaps execute atomically or revert together
-- **Slippage Protection**: Configurable minimum receive amounts per swap
+### Contract features
+- **Commit-reveal**: payloads can be committed as a hash and revealed later
+- **Resolution delay**: at least 2 blocks between buffering and resolution
+- **Swap groups**: up to 4 legs per group; a timed-out group can be expired as a whole
+- **Slippage bounds**: `AtomicSwapCoordinator` orders carry a minimum receive amount
 
 ### Cross-Rollup Coordination
-- **Atomic Swaps**: Trustless token exchanges across L2s without bridges
-- **Dependency Resolution**: DAG-based transaction ordering and validation
-- **Time-Bounded Execution**: Configurable coordination windows (5-300 seconds)
-- **Automatic Refunds**: Failed/expired transactions return funds to users
+- **Dependencies**: a leg can depend on another leg being READY first
+- **Time-bounded execution**: configurable coordination window (5-300 seconds, default 30)
+- **Refund state**: expired swap-group legs become refundable; single transactions cannot reach a refundable state yet ([#5](https://github.com/cryptuon/tesseract/issues/5))
 
-### High-Performance Relayer (Rust)
-- **Multi-Chain Monitoring**: WebSocket + HTTP failover for 4+ chains
-- **Finality Tracking**: Chain-specific confirmation requirements
-- **Nonce Management**: Gap handling and stuck transaction recovery
-- **Auto-Scaling**: 2-10 instances with CPU-based scaling
+### Relayer (Rust, scaffold)
+- Multi-chain provider with WebSocket + HTTP failover, finality tracking and nonce management modules
+- Not functional end-to-end yet: event topics and the `resolve_dependency` selector are placeholders ([#7](https://github.com/cryptuon/tesseract/issues/7))
+- Terraform for an AWS deployment is included but has not been used for a live deployment
 
 ### Tokenomics & Governance
 - **TESS Token**: Governance and fee discount token
@@ -151,23 +144,20 @@ uv run python scripts/deploy_simple.py sepolia
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
-**Smart Contracts (7 total):**
-| Contract | Size | Purpose |
+**Smart contracts** (runtime bytecode size with Vyper 0.3.10):
+| Contract | Runtime size | Purpose |
 |----------|------|---------|
-| `TesseractBuffer.vy` | 12,578 bytes | Core transaction buffering with DeFi security |
-| `AtomicSwapCoordinator.vy` | 8,332 bytes | Order book and swap coordination |
-| `TesseractToken.vy` | 4,521 bytes | TESS governance token (ERC-20) |
-| `TesseractStaking.vy` | 6,890 bytes | Staking with tiered rewards |
-| `FeeCollector.vy` | 3,245 bytes | Protocol fee collection and distribution |
-| `RelayerRegistry.vy` | 4,112 bytes | Relayer bonding and management |
-| `TesseractGovernor.vy` | 5,678 bytes | On-chain governance |
+| `TesseractBuffer.vy` | 12,363 bytes | Core transaction buffering, commit-reveal, swap groups |
+| `AtomicSwapCoordinator.vy` | 8,271 bytes | Order book and swap coordination |
+| `TesseractToken.vy` | 7,689 bytes | TESS governance token (ERC-20) |
+| `TesseractStaking.vy` | 7,610 bytes | Staking with tiered rewards |
+| `FeeCollector.vy` | 6,706 bytes | Protocol fee collection and distribution |
+| `RelayerRegistry.vy` | 9,065 bytes | Relayer bonding and management |
+| `TesseractGovernor.vy` | 6,635 bytes | On-chain governance |
 
-**Rust Relayer:**
-- Multi-chain event monitoring with WebSocket/HTTP
-- Cross-chain coordination engine
-- Transaction submission with retry logic
-- PostgreSQL state persistence
-- Prometheus metrics export
+`TesseractSimple.vy`, `TesseractBufferFixed.vy` and `main.vy` are older prototypes ([#13](https://github.com/cryptuon/tesseract/issues/13)).
+
+**Rust relayer (scaffold):** chain listener, coordination engine, transaction sender with retries, PostgreSQL state and Prometheus metrics modules. See the status note above.
 
 ## Documentation
 
@@ -301,11 +291,11 @@ coordinator.functions.fill_swap_order(
 
 ## Testing
 
-### Test Suite (135 tests)
+### Test Suite
 ```bash
 # Run full test suite
 uv run pytest tests/ -v
-# Result: 86 passed, 40 xfailed, 9 xpassed
+# Result: 133 passed, 2 xfailed (#5), 23 skipped (the Anvil tests skip when anvil is not installed)
 
 # Run specific test categories
 uv run pytest tests/test_compilation.py -v      # Contract compilation
@@ -320,19 +310,20 @@ uv run pytest tests/integration/test_load.py -v
 ```
 
 ### Test Categories
-| Category | Tests | Description |
-|----------|-------|-------------|
-| `test_compilation.py` | 11 | All 7 contracts compile |
-| `test_tokenomics.py` | 21 | Token, staking, governance |
-| `test_access_control.py` | 27 | Role-based permissions |
-| `test_safety.py` | 26 | Emergency controls, circuit breaker |
-| `test_integration/` | 23 | Cross-chain scenarios |
+| Category | Description |
+|----------|-------------|
+| `test_compilation.py` | All contracts compile |
+| `test_tokenomics.py` | Token, staking, governance |
+| `test_access_control.py` | Role-based permissions |
+| `test_safety.py` | Emergency controls, circuit breaker |
+| `test_defi_security.py` | Commit-reveal, resolution delay, swap groups, swap orders |
+| `tests/integration/` | Two-chain scenarios on Anvil (not run in CI yet, [#14](https://github.com/cryptuon/tesseract/issues/14)) |
 
 ## Deployment
 
 ### Contract Deployment
 ```bash
-# Configure environment
+# Configure environment (testnet only; use a throwaway key, never a funded mainnet key)
 export PRIVATE_KEY="0x..."
 export SEPOLIA_RPC_URL="https://eth-sepolia.g.alchemy.com/v2/..."
 
@@ -359,26 +350,26 @@ terraform init -backend-config=environments/production/backend.tf
 terraform apply -var-file=environments/production/terraform.tfvars
 ```
 
-### Production Status
+### Status
 | Component | Status |
 |-----------|--------|
-| Smart Contracts (7) | Complete |
-| Rust Relayer | Complete |
-| Test Suite (135 tests) | Complete |
-| Monitoring Stack | Complete |
-| Terraform Infrastructure | Complete |
-| Testnet Deployment | Ready |
-| Security Audit | Pending |
+| Smart contracts | Compile; unit-tested on py-evm; known gaps in failure/refund paths (#5) |
+| Rust relayer | Scaffold; compiles, not functional end-to-end (#7) |
+| Test suite | 133 passing on py-evm; Anvil integration tests not in CI |
+| Monitoring stack | Config only (Prometheus/Grafana) |
+| Terraform infrastructure | Written, not used for a live deployment |
+| Testnet deployment | None |
+| Security audit | None |
 
 See [Production Checklist](docs/PRODUCTION_DEPLOYMENT_CHECKLIST.md) for complete requirements.
 
 ## Security
 
-### DeFi Security Features
-- **MEV Protection**: Commit-reveal scheme hides transaction details until execution
-- **Flash Loan Resistance**: 2-block minimum delay before resolution
-- **Reentrancy Protection**: No external calls during state changes
-- **Slippage Protection**: Configurable minimum receive amounts
+### Contract Security Features
+- **Commit-reveal**: payload bytes are hidden until the reveal transaction
+- **Resolution delay**: 2-block minimum between buffering and resolution
+- **No external calls** in `TesseractBuffer` state changes
+- **Slippage bounds** on swap orders
 
 ### Smart Contract Security
 - **Vyper Language**: Built-in overflow protection, no inheritance complexity
@@ -391,37 +382,21 @@ See [Production Checklist](docs/PRODUCTION_DEPLOYMENT_CHECKLIST.md) for complete
 - **Monitoring**: Prometheus metrics + Grafana dashboards + PagerDuty alerts
 - **Multi-RPC Failover**: Automatic provider switching on failures
 
-**Security Audit Status**: Pending professional third-party audit
+**Security audit status**: not audited. Report vulnerabilities privately, see [SECURITY.md](SECURITY.md).
 
 See [Security Guidelines](docs/SECURITY_GUIDELINES.md) for detailed information.
 
 ## Performance
 
-### Contract Metrics
-| Operation | Gas Cost | Notes |
-|-----------|----------|-------|
-| `buffer_transaction` | ~120,000 | Basic buffering |
-| `buffer_transaction_with_commitment` | ~150,000 | With commit-reveal |
-| `reveal_transaction` | ~80,000 | Reveal phase |
-| `resolve_dependency` | ~100,000 | Resolution |
-| `create_swap_order` | ~180,000 | Order creation |
-| `fill_swap_order` | ~200,000 | Order fill |
+No reproducible gas report or relayer benchmark exists yet ([#11](https://github.com/cryptuon/tesseract/issues/11)). The one measured figure: `buffer_transaction` with a 64-byte payload uses about 360k gas on py-evm, mostly fresh storage writes (see `tests/test_integration.py::TestGasEstimation`). Earlier gas and throughput figures in this README were estimates and have been removed.
 
-### Relayer Performance
-- **Latency**: <30s cross-chain coordination (target)
-- **Throughput**: 100+ tx/min per instance
-- **Availability**: 99.9% uptime (multi-instance)
-- **Scaling**: 2-10 ECS tasks auto-scaling
-
-### Optimization Features
-- **512-byte Payload Limit**: Minimizes storage costs
-- **Indexed Events**: Efficient log filtering
-- **EIP-1559 Gas**: Dynamic fee estimation
-- **Batch Operations**: Reduced RPC overhead
+- **Payload limit**: `max_payload_size` defaults to 2048 bytes and can be lowered by the owner
+- **Indexed events** for log filtering
+- **EIP-1559 fee estimation** in the relayer
 
 ## Contributing
 
-We welcome contributions! See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
+Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md); pick an issue from the [roadmap board](https://github.com/orgs/cryptuon/projects/1).
 
 ```bash
 # Development workflow
@@ -440,42 +415,18 @@ uv run black .
 
 ## License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
-```
-MIT License
-
-Copyright (c) 2025 Tesseract Protocol
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
+MIT. See [LICENSE](LICENSE).
 
 ## Roadmap
 
-Tesseract is production-leaning: seven Vyper contracts, a Rust relayer, and a full test and monitoring stack are complete; a third-party security audit is the main gate before mainnet. See **[ROADMAP.md](ROADMAP.md)** for the vision (Tesseract as the atomic-composability layer for the cross-chain agent economy), the near/mid/long-term milestones, and a detailed **[cheapest path to production](ROADMAP.md#cheapest-path-to-production)** — including which low-fee L2 pair to launch on first and the concrete production-viability changes required.
+Tesseract is alpha. Before any testnet launch it needs the failure/refund paths fixed (#5), a working relayer (#7), a trust model that does not rely on a single relayer, and an audit. Open work is on the [roadmap board](https://github.com/orgs/cryptuon/projects/1); longer-term direction is in [ROADMAP.md](ROADMAP.md).
 
 ## Acknowledgments
 
-- **Foundational research**: [*Towards Universal Atomic Composability: A Formal Model for Multi-Rollup Environments on Ethereum*](docs/a16z-startup-school/) — Dipankar Sarkar, Cryptuon Research. Recognized by the [a16z Crypto Startup School](docs/a16z-startup-school/).
+- **Foundational research**: *Towards Universal Atomic Composability: A Formal Model for Multi-Rollup Environments on Ethereum*, Dipankar Sarkar, Cryptuon Research ([deck](docs/a16z-startup-school/)).
 - Related work: [CRATE Protocol](https://arxiv.org/html/2502.04659v1) research on cross-rollup atomic transaction execution
 - Smart contracts built with [Vyper](https://vyper.readthedocs.io/)
-- Relayer built with [ethers-rs](https://github.com/gakonst/ethers-rs)
+- Relayer built with [ethers-rs](https://github.com/gakonst/ethers-rs) (deprecated upstream; alloy migration tracked in [#8](https://github.com/cryptuon/tesseract/issues/8))
 - Infrastructure powered by [Terraform](https://terraform.io/) and AWS
 
 ## Support & Community
@@ -483,8 +434,8 @@ Tesseract is production-leaning: seven Vyper contracts, a Rust relayer, and a fu
 - **Documentation**: [docs/](docs/)
 - **Issues**: [GitHub Issues](https://github.com/cryptuon/tesseract/issues)
 - **Discussions**: [GitHub Discussions](https://github.com/cryptuon/tesseract/discussions)
-- **Discord**: [Tesseract Community](https://discord.gg/tesseract)
-- **Twitter**: [@TesseractProtocol](https://twitter.com/tesseractprotocol)
+- **Security reports**: [SECURITY.md](SECURITY.md)
+- **X**: [@cryptuon](https://x.com/cryptuon)
 
 ---
 

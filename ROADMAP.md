@@ -1,8 +1,8 @@
 # Tesseract Roadmap
 
-**Vision:** Tesseract is the atomic-execution layer for the cross-chain agent economy. As autonomous agents, intent solvers, and DeFi protocols increasingly operate across many Ethereum L2s at once, they need **atomic composability** — the guarantee that a multi-rollup action either completes everywhere or refunds everywhere. Bridges cannot provide this; they introduce custodial locks, wrapped IOUs, and mid-flight failure. Tesseract provides all-or-nothing, intent-style cross-rollup settlement enforced on-chain by Vyper contracts, with commit-reveal MEV protection and a Rust relayer that submits but never authorizes. The roadmap below takes Tesseract from its current production-leaning state to a trust-minimized, agent-facing protocol running on mainnet L2s.
+**Vision:** Tesseract is the atomic-execution layer for the cross-chain agent economy. As autonomous agents, intent solvers, and DeFi protocols increasingly operate across many Ethereum L2s at once, they need **atomic composability** — the guarantee that a multi-rollup action either completes everywhere or refunds everywhere. Bridges cannot provide this; they introduce custodial locks, wrapped IOUs, and mid-flight failure. Tesseract aims to provide all-or-nothing cross-rollup settlement: Vyper contracts on each rollup record and gate swap legs, with commit-reveal, and a Rust relayer coordinates resolution. Today the relayer holding `RESOLVE_ROLE` is trusted for cross-rollup atomicity, and the relayer itself is a scaffold. The roadmap below takes Tesseract from that alpha state toward a trust-minimized protocol on mainnet L2s.
 
-This document is grounded in the mechanics that already exist in the repo: a three-phase Buffer → Resolve → Execute protocol, atomic swap groups bound by a shared `swap_group_id`, a configurable coordination window (5–300s, default 30s), a ≥2-block reveal→resolve delay, and a WebSocket + HTTP-failover Rust relayer with Prometheus metrics.
+This document is grounded in the mechanics that already exist in the repo: a three-phase Buffer → Resolve → Execute protocol, atomic swap groups bound by a shared `swap_group_id`, a configurable coordination window (5–300s, default 30s), a ≥2-block reveal→resolve delay, and a Rust relayer scaffold (WebSocket + HTTP failover, Prometheus metrics) whose event decoding and call encoding are not wired up yet (issue #7).
 
 ---
 
@@ -40,7 +40,7 @@ Tesseract is Vyper contracts + a Rust relayer for Ethereum L2s. The cheapest *vi
 Launch on **Base ↔ Optimism** as the first mainnet pair. Rationale:
 
 - **Both are OP-Stack chains** with ~2s block times, shared tooling, and Superchain alignment — one integration profile, not two.
-- **Sub-cent typical L2 gas.** The README gas table shows Tesseract operations in the **~80k–200k gas** range (`buffer_transaction` ~120k, `buffer_transaction_with_commitment` ~150k, `reveal_transaction` ~80k, `resolve_dependency` ~100k, `fill_swap_order` ~200k). On OP-Stack L2s at typical sub-gwei effective execution gas prices, each of these operations costs **fractions of a cent** in L2 execution gas — versus **dollars** for the same ops on Ethereum L1. (L1 data-availability fees dominate OP-Stack cost, but Tesseract's ≤512-byte payloads keep calldata small.)
+- **Low L2 execution gas.** Gas has not been benchmarked yet (issue #11). The one measured figure is about 360k gas for `buffer_transaction` with a 64-byte payload on py-evm, dominated by fresh storage writes. At sub-gwei L2 execution prices that is still well under a cent, versus dollars on L1, but measure on testnet before relying on it. (L1 data-availability fees dominate OP-Stack cost; payloads are capped at `max_payload_size`, 2048 bytes by default.)
 - **Arbitrum is the natural third chain** once the Base ↔ Optimism pair is proven, enabling three-way atomic groups without a second toolchain.
 
 **Do not run swap legs on L1 mainnet.** At L1 gas prices a single atomic swap group (multiple ops per leg × multiple legs) can cost tens of dollars; the same group on Base ↔ Optimism costs a few cents. L1 is only relevant as the settlement/DA root the L2s already post to.
@@ -70,7 +70,7 @@ Launch on **Base ↔ Optimism** as the first mainnet pair. Rationale:
 
 ### 6. MEV / commit-reveal parameters
 
-- **Keep the ≥2-block reveal→resolve delay.** It provides both flash-loan resistance (an attack cannot span two blocks) and MEV protection (the payload is opaque until block ordering is already settled).
+- **Keep the ≥2-block reveal→resolve delay.** It stops buffering and resolving from happening in the same block, and commit-reveal keeps payload bytes opaque until the reveal transaction. Neither is a complete MEV defence: the sequencer still orders the reveal and resolve transactions.
 - **Document the reveal-window trade-off:** a longer gap between commit and reveal hides intent longer but adds latency; a shorter gap is faster but narrows the safety margin. The chosen window (5–300s) bounds how long a committed-but-unrevealed leg can sit before it must refund.
 
 ### 7. Gas-cost budgeting (estimates)
@@ -85,7 +85,7 @@ Launch on **Base ↔ Optimism** as the first mainnet pair. Rationale:
 | **Per leg subtotal**                    | **~330,000** |
 | **Two-leg group (give + take)**         | **~660,000** |
 
-At a **sub-gwei effective execution gas price** typical of OP-Stack L2s, ~660k gas of execution is on the order of **a fraction of a cent to a few cents per group** in L2 execution gas (exact figure moves with L2 gas price and, more importantly, with L1 DA fees at post time — but Tesseract's ≤512-byte payloads keep calldata cost small). *These are order-of-magnitude estimates; measure real numbers on testnet before publishing.*
+At a **sub-gwei effective execution gas price** typical of OP-Stack L2s, ~660k gas of execution is on the order of **a fraction of a cent to a few cents per group** in L2 execution gas (exact figure moves with L2 gas price and, more importantly, with L1 DA fees at post time — and payload size drives calldata cost). *These are order-of-magnitude estimates built on unmeasured gas figures; measure real numbers on testnet before publishing (issue #11).*
 
 **Monthly relayer infrastructure budget (estimate):**
 

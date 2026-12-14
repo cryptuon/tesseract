@@ -1,14 +1,14 @@
 [project]
 name = "tesseract"
 version = "0.1.0"
-description = "Cross-rollup atomic swap protocol for Ethereum L2s with MEV protection."
+description = "Cross-rollup atomic swap coordination for Ethereum L2s: Vyper contracts with commit-reveal and a Rust relayer (alpha)."
 authors = [{name = "Cryptuon Research", email = "contact@cryptuon.com"}]
 readme = "README.md"
 requires-python = ">=3.11"
 license = {text = "MIT"}
 keywords = ["ethereum", "cross-chain", "rollup", "l2", "atomic-swap", "defi", "mev", "interoperability", "vyper"]
 classifiers = [
-    "Development Status :: 4 - Beta",
+    "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
     "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",

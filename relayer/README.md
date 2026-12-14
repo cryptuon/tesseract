@@ -1,6 +1,8 @@
 # Tesseract Relayer
 
-High-performance Rust relayer for cross-chain coordination of atomic swaps.
+Rust relayer for cross-chain coordination of Tesseract atomic swaps.
+
+> **Status: scaffold.** It compiles and has the module structure below, but event topics and the `resolve_dependency` selector are placeholders and `parse_log` returns `Unknown` for every log, so it does not act on chain events yet. See https://github.com/cryptuon/tesseract/issues/7.
 
 ## Features
 
