@@ -10,6 +10,8 @@
 **Tesseract is a cross-rollup atomic swap coordination protocol for Ethereum L2s.** Each rollup runs a `TesseractBuffer` contract that records swap legs, hides payloads with commit-reveal, enforces a minimum block delay before resolution, and groups legs into deadline-bounded swap groups. A relayer watches the buffers and resolves legs once every leg in a group is ready.
 
 > **Status: alpha, not audited, not deployed.** The Vyper contracts compile and have a py-evm test suite. The Rust relayer is a scaffold: event decoding and call encoding are still placeholders ([#7](https://github.com/cryptuon/tesseract/issues/7)), so the end-to-end flow does not run yet. Cross-rollup atomicity currently depends on the relayer that holds `RESOLVE_ROLE`; there is no on-chain cross-rollup proof. Do not use with real funds.
+>
+> **Token:** none exists. The draft token code in this repo is not deployed and has no value. Whether Tesseract ever has a token is for the community to decide by consensus; any token would be earned, never sold.
 
 Tesseract is based on the research paper *Towards Universal Atomic Composability: A Formal Model for Multi-Rollup Environments on Ethereum* (Dipankar Sarkar, Cryptuon Research); the pitch deck is in [docs/a16z-startup-school/](docs/a16z-startup-school/). See [ROADMAP.md](ROADMAP.md) for direction.
 
