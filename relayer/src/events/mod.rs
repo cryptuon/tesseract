@@ -109,6 +109,7 @@ pub enum ContractEvent {
 
 impl ContractEvent {
     /// Get the chain ID for this event
+    #[allow(dead_code)] // Useful accessor for staged wiring.
     pub fn chain_id(&self) -> u64 {
         match self {
             ContractEvent::TransactionBuffered { chain_id, .. } => *chain_id,
@@ -141,6 +142,7 @@ impl ContractEvent {
     }
 
     /// Check if this event requires coordination action
+    #[allow(dead_code)] // Useful accessor for staged wiring.
     pub fn requires_action(&self) -> bool {
         matches!(
             self,

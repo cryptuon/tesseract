@@ -21,6 +21,7 @@ use tracing::{debug, info, warn};
 #[allow(dead_code)] // Scaffolded; not yet wired into the main coordination loop.
 pub struct FinalityTracker {
     /// Chain ID
+    #[allow(dead_code)] // Scaffolded; not yet wired into the main coordination loop.
     chain_id: u64,
     /// Required confirmation blocks
     confirmation_blocks: u64,
@@ -136,11 +137,13 @@ impl FinalityTracker {
     }
 
     /// Get pending transaction count
+    #[allow(dead_code)] // Scaffolded observability helper.
     pub async fn pending_count(&self) -> usize {
         self.pending.read().await.len()
     }
 
     /// Check all pending transactions and return newly finalized ones
+    #[allow(dead_code)] // Scaffolded finality polling helper.
     pub async fn check_pending(&self) -> RelayerResult<Vec<H256>> {
         let current_block = self.provider.get_block_number().await?;
         let mut finalized = Vec::new();
@@ -180,6 +183,7 @@ impl FinalityTracker {
 }
 
 /// Get recommended confirmation blocks for a chain
+#[allow(dead_code)] // Scaffolded configuration helper.
 pub fn recommended_confirmations(chain_id: u64) -> u64 {
     match chain_id {
         // Ethereum mainnet

@@ -10,6 +10,7 @@ use std::path::PathBuf;
 
 /// Root configuration structure
 #[derive(Debug, Clone, Deserialize)]
+#[allow(dead_code)] // Some config fields/accessors are scaffolded.
 pub struct Settings {
     pub relayer: RelayerConfig,
     pub database: DatabaseConfig,
@@ -21,6 +22,7 @@ pub struct Settings {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[allow(dead_code)] // Some config fields are scaffolded.
 pub struct RelayerConfig {
     pub instance_id: String,
     pub poll_interval_ms: u64,
@@ -73,12 +75,14 @@ pub enum GasPriceStrategy {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[allow(dead_code)] // Wallet config is scaffolded.
 pub struct WalletConfig {
     pub keystore_path: Option<String>,
     pub private_key_env: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[allow(dead_code)] // Alert config is scaffolded.
 pub struct AlertsConfig {
     pub min_balance_eth: f64,
     pub slack_webhook_url: Option<String>,
@@ -107,6 +111,7 @@ impl Settings {
     }
 
     /// Load settings for a specific environment
+    #[allow(dead_code)] // Scaffolded config entrypoint.
     pub fn load_env(env_name: &str) -> Result<Self> {
         let config_path = PathBuf::from(format!("config/{}.toml", env_name));
         env::set_var("TESSERACT_CONFIG", config_path.to_str().unwrap());
@@ -141,6 +146,7 @@ impl Settings {
     }
 
     /// Get chain config by chain ID
+    #[allow(dead_code)] // Scaffolded config accessor.
     pub fn get_chain_by_id(&self, chain_id: u64) -> Option<&ChainConfig> {
         self.chains.values().find(|c| c.chain_id == chain_id)
     }

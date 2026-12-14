@@ -307,6 +307,7 @@ impl ChainProvider {
     }
 
     /// Get confirmation blocks
+    #[allow(dead_code)] // Scaffolded configuration accessor.
     pub fn confirmation_blocks(&self) -> u64 {
         self.config.confirmation_blocks
     }
