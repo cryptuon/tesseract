@@ -67,6 +67,9 @@ event SwapGroupCompleted:
     completed_at: uint256
 
 # Enums
+# NOTE: Vyper 0.3.x enum members are bit flags starting at 1, so EMPTY == 1 and an
+# unset storage slot (0) is NOT EMPTY. Test for "does not exist" with
+# `== empty(<Enum>)`, never `== <Enum>.EMPTY`.
 enum TransactionState:
     EMPTY
     BUFFERED
@@ -253,7 +256,7 @@ def buffer_transaction(
     assert timestamp <= block.timestamp + MAX_FUTURE_TIMESTAMP, "Timestamp too far in future"
 
     # Check transaction doesn't already exist
-    assert self.buffered_transactions[tx_id].state == TransactionState.EMPTY, "Transaction already exists"
+    assert self.buffered_transactions[tx_id].state == empty(TransactionState), "Transaction already exists"
 
     # Calculate expiry time
     expiry: uint256 = timestamp + self.coordination_window
@@ -296,7 +299,7 @@ def resolve_dependency(tx_id: bytes32):
     buffered_tx: BufferedTransaction = self.buffered_transactions[tx_id]
 
     # Validate transaction exists and is in correct state
-    if buffered_tx.state == TransactionState.EMPTY:
+    if buffered_tx.state == empty(TransactionState):
         self.transaction_lock[tx_id] = False
         self._record_failure(tx_id, "Transaction does not exist")
         raise "Transaction does not exist"
@@ -412,7 +415,7 @@ def buffer_transaction_with_commitment(
     assert timestamp <= block.timestamp + MAX_FUTURE_TIMESTAMP, "Timestamp too far in future"
 
     # Check transaction doesn't already exist
-    assert self.buffered_transactions[tx_id].state == TransactionState.EMPTY, "Transaction already exists"
+    assert self.buffered_transactions[tx_id].state == empty(TransactionState), "Transaction already exists"
 
     # Validate and track swap group
     if swap_group_id != empty(bytes32):

@@ -12,9 +12,6 @@ from eth_tester.exceptions import TransactionFailed
 class TestTransactionIdValidation:
     """Test transaction ID validation"""
 
-    @pytest.mark.xfail(
-        reason="py-evm 0.10.x has a bug with Vyper enum comparisons - works on real networks"
-    )
     def test_empty_transaction_id_rejected(
         self,
         contract_with_operator,
@@ -38,9 +35,6 @@ class TestTransactionIdValidation:
                 future_ts,
             ).transact({"from": operator})
 
-    @pytest.mark.xfail(
-        reason="py-evm 0.10.x has a bug with Vyper enum comparisons - works on real networks"
-    )
     def test_duplicate_transaction_id_rejected(
         self,
         contract_with_operator,
@@ -75,9 +69,6 @@ class TestTransactionIdValidation:
 class TestAddressValidation:
     """Test address validation"""
 
-    @pytest.mark.xfail(
-        reason="py-evm 0.10.x has a bug with Vyper enum comparisons - works on real networks"
-    )
     def test_zero_origin_rollup_rejected(
         self, contract_with_operator, w3, operator, tx_id, target_rollup, payload
     ):
@@ -90,9 +81,6 @@ class TestAddressValidation:
                 tx_id, zero_address, target_rollup, payload, b"\x00" * 32, future_ts
             ).transact({"from": operator})
 
-    @pytest.mark.xfail(
-        reason="py-evm 0.10.x has a bug with Vyper enum comparisons - works on real networks"
-    )
     def test_zero_target_rollup_rejected(
         self, contract_with_operator, w3, operator, tx_id, origin_rollup, payload
     ):
@@ -105,9 +93,6 @@ class TestAddressValidation:
                 tx_id, origin_rollup, zero_address, payload, b"\x00" * 32, future_ts
             ).transact({"from": operator})
 
-    @pytest.mark.xfail(
-        reason="py-evm 0.10.x has a bug with Vyper enum comparisons - works on real networks"
-    )
     def test_same_origin_target_rejected(
         self, contract_with_operator, w3, operator, tx_id, origin_rollup, payload
     ):
@@ -124,9 +109,6 @@ class TestAddressValidation:
 class TestTimestampValidation:
     """Test timestamp validation"""
 
-    @pytest.mark.xfail(
-        reason="py-evm 0.10.x has a bug with Vyper enum comparisons - works on real networks"
-    )
     def test_past_timestamp_rejected(
         self,
         contract_with_operator,
@@ -145,9 +127,6 @@ class TestTimestampValidation:
                 tx_id, origin_rollup, target_rollup, payload, b"\x00" * 32, past_ts
             ).transact({"from": operator})
 
-    @pytest.mark.xfail(
-        reason="py-evm 0.10.x has a bug with Vyper enum comparisons - works on real networks"
-    )
     def test_far_future_timestamp_rejected(
         self,
         contract_with_operator,
@@ -171,9 +150,6 @@ class TestTimestampValidation:
                 far_future_ts,
             ).transact({"from": operator})
 
-    @pytest.mark.xfail(
-        reason="py-evm 0.10.x has a bug with Vyper enum comparisons - works on real networks"
-    )
     def test_valid_future_timestamp_accepted(
         self,
         contract_with_operator,
@@ -192,32 +168,27 @@ class TestTimestampValidation:
         ).transact({"from": operator})
 
         state = contract_with_operator.functions.get_transaction_state(tx_id).call()
-        assert state == 1  # BUFFERED
+        assert state == 2  # BUFFERED
 
 
 @pytest.mark.unit
 class TestPayloadValidation:
     """Test payload validation"""
 
-    @pytest.mark.xfail(
-        reason="py-evm 0.10.x has a bug with Vyper enum comparisons - works on real networks"
-    )
-    def test_empty_payload_accepted(
+    def test_empty_payload_rejected(
         self, contract_with_operator, w3, operator, tx_id, origin_rollup, target_rollup
     ):
-        """Empty payload should be accepted"""
+        """Empty payload should be rejected (buffer_transaction asserts len > 0)"""
         future_ts = w3.eth.get_block("latest").timestamp + 1000
 
-        contract_with_operator.functions.buffer_transaction(
-            tx_id, origin_rollup, target_rollup, b"", b"\x00" * 32, future_ts
-        ).transact({"from": operator})
+        with pytest.raises(TransactionFailed):
+            contract_with_operator.functions.buffer_transaction(
+                tx_id, origin_rollup, target_rollup, b"", b"\x00" * 32, future_ts
+            ).transact({"from": operator})
 
         state = contract_with_operator.functions.get_transaction_state(tx_id).call()
-        assert state == 1  # BUFFERED
+        assert state == 0  # unset: nothing was stored
 
-    @pytest.mark.xfail(
-        reason="py-evm 0.10.x has a bug with Vyper enum comparisons - works on real networks"
-    )
     def test_max_payload_size_accepted(
         self, contract_with_operator, w3, operator, tx_id, origin_rollup, target_rollup
     ):
@@ -231,11 +202,8 @@ class TestPayloadValidation:
         ).transact({"from": operator})
 
         state = contract_with_operator.functions.get_transaction_state(tx_id).call()
-        assert state == 1  # BUFFERED
+        assert state == 2  # BUFFERED
 
-    @pytest.mark.xfail(
-        reason="py-evm 0.10.x has a bug with Vyper enum comparisons - works on real networks"
-    )
     def test_oversized_payload_rejected(
         self, contract_with_operator, w3, operator, tx_id, origin_rollup, target_rollup
     ):

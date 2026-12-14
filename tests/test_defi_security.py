@@ -18,10 +18,9 @@ from eth_utils import keccak
 from vyper import compile_code
 from web3 import Web3
 
-# Mark for py-evm enum bug - tests work on real networks
-pytestmark = pytest.mark.xfail(
-    reason="py-evm 0.10.x enum comparison bug - works on real networks", strict=False
-)
+# Vyper 0.3.x enums are bit flags starting at 1:
+# TransactionState: EMPTY=1, BUFFERED=2, READY=4, ...
+# SwapState: EMPTY=1, OPEN=2, MATCHED=4, EXECUTING=8, COMPLETED=16, REFUNDED=32, CANCELLED=64
 
 
 # Load fresh contract for these tests (not session-scoped)
@@ -108,7 +107,7 @@ class TestCommitReveal:
 
         # Verify transaction is buffered
         tx = defi_contract.functions.get_transaction(tx_id).call()
-        assert tx[5] == 1  # BUFFERED state
+        assert tx[5] == 2  # BUFFERED state
 
     def test_reveal_requires_correct_secret(self, defi_contract, operator, w3):
         """Reveal with wrong secret fails."""
@@ -332,9 +331,9 @@ class TestAtomicSwapCoordinator:
         order_id = keccak(b"order_1")
 
         offer_chain = "0x1111111111111111111111111111111111111111"
-        offer_token = "0xAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        offer_token = "0xaAaAaAaaAaAaAaaAaAAAAAAAAaaaAaAaAaaAaaAa"
         want_chain = "0x2222222222222222222222222222222222222222"
-        want_token = "0xBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
+        want_token = "0xbBbBBBBbbBBBbbbBbbBbbbbBBbBbbbbBbBbbBBbB"
 
         deadline = w3.eth.get_block("latest").timestamp + 3600  # 1 hour
 
@@ -355,8 +354,8 @@ class TestAtomicSwapCoordinator:
         order = swap_contract.functions.get_order(order_id).call()
         assert order[0] == order_id
         assert order[1] == owner
-        assert order[4] == 1000  # offer_amount
-        assert order[7] == 2000  # want_amount
+        assert order[5] == 1000  # offer_amount
+        assert order[8] == 2000  # want_amount
 
     def test_take_swap_order(self, swap_contract, owner, w3):
         """Can take a swap order."""
@@ -364,9 +363,9 @@ class TestAtomicSwapCoordinator:
         taker = w3.eth.accounts[1]
 
         offer_chain = "0x1111111111111111111111111111111111111111"
-        offer_token = "0xAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        offer_token = "0xaAaAaAaaAaAaAaaAaAAAAAAAAaaaAaAaAaaAaaAa"
         want_chain = "0x2222222222222222222222222222222222222222"
-        want_token = "0xBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
+        want_token = "0xbBbBBBBbbBBBbbbBbbBbbbbBBbBbbbbBbBbbBBbB"
 
         deadline = w3.eth.get_block("latest").timestamp + 3600
 
@@ -392,16 +391,16 @@ class TestAtomicSwapCoordinator:
 
         order = swap_contract.functions.get_order(order_id).call()
         assert order[13] == 1000  # filled_offer_amount
-        assert order[11] == 2  # MATCHED state
+        assert order[12] == 4  # MATCHED state
 
     def test_calculate_expected_receive(self, swap_contract, owner, w3):
         """Can calculate expected receive amount."""
         order_id = keccak(b"calc_order")
 
         offer_chain = "0x1111111111111111111111111111111111111111"
-        offer_token = "0xAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        offer_token = "0xaAaAaAaaAaAaAaaAaAAAAAAAAaaaAaAaAaaAaaAa"
         want_chain = "0x2222222222222222222222222222222222222222"
-        want_token = "0xBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
+        want_token = "0xbBbBBBBbbBBBbbbBbbBbbbbBBbBbbbbBbBbbBBbB"
 
         deadline = w3.eth.get_block("latest").timestamp + 3600
 
@@ -430,9 +429,9 @@ class TestAtomicSwapCoordinator:
         order_id = keccak(b"cancel_order")
 
         offer_chain = "0x1111111111111111111111111111111111111111"
-        offer_token = "0xAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        offer_token = "0xaAaAaAaaAaAaAaaAaAAAAAAAAaaaAaAaAaaAaaAa"
         want_chain = "0x2222222222222222222222222222222222222222"
-        want_token = "0xBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
+        want_token = "0xbBbBBBBbbBBBbbbBbbBbbbbBBbBbbbbBbBbbBBbB"
 
         deadline = w3.eth.get_block("latest").timestamp + 3600
 
@@ -454,7 +453,7 @@ class TestAtomicSwapCoordinator:
         swap_contract.functions.cancel_order(order_id).transact({"from": owner})
 
         order = swap_contract.functions.get_order(order_id).call()
-        assert order[11] == 6  # CANCELLED state
+        assert order[12] == 64  # CANCELLED state
 
     def test_partial_fill(self, swap_contract, owner, w3):
         """Can partially fill an order."""
@@ -462,9 +461,9 @@ class TestAtomicSwapCoordinator:
         taker = w3.eth.accounts[1]
 
         offer_chain = "0x1111111111111111111111111111111111111111"
-        offer_token = "0xAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        offer_token = "0xaAaAaAaaAaAaAaaAaAAAAAAAAaaaAaAaAaaAaaAa"
         want_chain = "0x2222222222222222222222222222222222222222"
-        want_token = "0xBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
+        want_token = "0xbBbBBBBbbBBBbbbBbbBbbbbBBbBbbbbBbBbbBBbB"
 
         deadline = w3.eth.get_block("latest").timestamp + 3600
 
@@ -488,7 +487,7 @@ class TestAtomicSwapCoordinator:
 
         order = swap_contract.functions.get_order(order_id).call()
         assert order[13] == 500  # filled_offer_amount
-        assert order[11] == 1  # Still OPEN (not fully filled)
+        assert order[12] == 2  # Still OPEN (not fully filled)
 
         # Check remaining
         remaining = swap_contract.functions.get_remaining_offer(order_id).call()
@@ -499,9 +498,9 @@ class TestAtomicSwapCoordinator:
         order_id = keccak(b"fillable_order")
 
         offer_chain = "0x1111111111111111111111111111111111111111"
-        offer_token = "0xAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        offer_token = "0xaAaAaAaaAaAaAaaAaAAAAAAAAaaaAaAaAaaAaaAa"
         want_chain = "0x2222222222222222222222222222222222222222"
-        want_token = "0xBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
+        want_token = "0xbBbBBBBbbBBBbbbBbbBbbbbBBbBbbbbBbBbbBBbB"
 
         deadline = w3.eth.get_block("latest").timestamp + 3600
 

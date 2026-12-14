@@ -71,6 +71,9 @@ event FeeCollectorUpdated:
     new_collector: address
 
 # Enums
+# NOTE: Vyper 0.3.x enum members are bit flags starting at 1, so EMPTY == 1 and an
+# unset storage slot (0) is NOT EMPTY. Test for "does not exist" with
+# `== empty(<Enum>)`, never `== <Enum>.EMPTY`.
 enum SwapState:
     EMPTY
     OPEN           # Order created, awaiting taker
@@ -217,7 +220,7 @@ def create_swap_order(
 
     # Validate inputs
     assert order_id != empty(bytes32), "Invalid order ID"
-    assert self.orders[order_id].state == SwapState.EMPTY, "Order exists"
+    assert self.orders[order_id].state == empty(SwapState), "Order exists"
     assert offer_chain != want_chain, "Same chain not allowed"
     assert offer_token != empty(address), "Invalid offer token"
     assert want_token != empty(address), "Invalid want token"
@@ -466,7 +469,7 @@ def calculate_expected_receive(order_id: bytes32, fill_amount: uint256) -> uint2
     Allows takers to verify price before committing.
     """
     order: SwapOrder = self.orders[order_id]
-    assert order.state != SwapState.EMPTY, "Order not found"
+    assert order.state != empty(SwapState), "Order not found"
 
     # Proportional calculation
     return (fill_amount * order.want_amount) / order.offer_amount

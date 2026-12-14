@@ -8,14 +8,13 @@ Also tests EXPIRED and FAILED states.
 import pytest
 from eth_tester.exceptions import TransactionFailed
 
+from tests.conftest import MIN_RESOLUTION_DELAY
+
 
 @pytest.mark.unit
 class TestTransactionBuffering:
     """Test transaction buffering functionality"""
 
-    @pytest.mark.xfail(
-        reason="py-evm 0.10.x has a bug with Vyper enum comparisons - works on real networks"
-    )
     def test_buffer_transaction_creates_buffered_state(
         self,
         contract_with_operator,
@@ -33,11 +32,8 @@ class TestTransactionBuffering:
         ).transact({"from": operator})
 
         state = contract_with_operator.functions.get_transaction_state(tx_id).call()
-        assert state == 1  # BUFFERED
+        assert state == 2  # BUFFERED
 
-    @pytest.mark.xfail(
-        reason="py-evm 0.10.x has a bug with Vyper enum comparisons - works on real networks"
-    )
     def test_buffer_transaction_increments_count(
         self,
         contract_with_operator,
@@ -60,9 +56,6 @@ class TestTransactionBuffering:
         final_count = contract_with_operator.functions.transaction_count().call()
         assert final_count == initial_count + 3
 
-    @pytest.mark.xfail(
-        reason="py-evm 0.10.x has a bug with Vyper enum comparisons - works on real networks"
-    )
     def test_buffer_transaction_emits_event(
         self,
         contract_with_operator,
@@ -89,9 +82,6 @@ class TestTransactionBuffering:
         assert events[0]["args"]["origin_rollup"] == origin_rollup
         assert events[0]["args"]["target_rollup"] == target_rollup
 
-    @pytest.mark.xfail(
-        reason="py-evm 0.10.x has a bug with Vyper enum comparisons - works on real networks"
-    )
     def test_get_transaction_returns_correct_data(
         self,
         contract_with_operator,
@@ -117,16 +107,13 @@ class TestTransactionBuffering:
         assert tx_data[2] == payload  # payload
         assert tx_data[3] == dependency_id  # dependency_tx_id
         assert tx_data[4] == future_ts  # timestamp
-        assert tx_data[5] == 1  # state (BUFFERED)
+        assert tx_data[5] == 2  # state (BUFFERED)
 
 
 @pytest.mark.unit
 class TestDependencyResolution:
     """Test dependency resolution functionality"""
 
-    @pytest.mark.xfail(
-        reason="py-evm 0.10.x has a bug with Vyper enum comparisons - works on real networks"
-    )
     def test_resolve_no_dependency_makes_ready(
         self,
         contract_with_operator,
@@ -145,16 +132,14 @@ class TestDependencyResolution:
         ).transact({"from": operator})
 
         # Resolve
+        contract_with_operator.w3.testing.mine(MIN_RESOLUTION_DELAY)
         contract_with_operator.functions.resolve_dependency(tx_id).transact(
             {"from": operator}
         )
 
         state = contract_with_operator.functions.get_transaction_state(tx_id).call()
-        assert state == 2  # READY
+        assert state == 4  # READY
 
-    @pytest.mark.xfail(
-        reason="py-evm 0.10.x has a bug with Vyper enum comparisons - works on real networks"
-    )
     def test_resolve_emits_ready_event(
         self,
         contract_with_operator,
@@ -171,6 +156,7 @@ class TestDependencyResolution:
             tx_id, origin_rollup, target_rollup, payload, b"\x00" * 32, current_ts
         ).transact({"from": operator})
 
+        w3.testing.mine(MIN_RESOLUTION_DELAY)
         tx_hash = contract_with_operator.functions.resolve_dependency(tx_id).transact(
             {"from": operator}
         )
@@ -182,9 +168,6 @@ class TestDependencyResolution:
         assert len(events) == 1
         assert events[0]["args"]["tx_id"] == tx_id
 
-    @pytest.mark.xfail(
-        reason="py-evm 0.10.x has a bug with Vyper enum comparisons - works on real networks"
-    )
     def test_is_transaction_ready_returns_true_for_ready(
         self,
         contract_with_operator,
@@ -201,6 +184,7 @@ class TestDependencyResolution:
             tx_id, origin_rollup, target_rollup, payload, b"\x00" * 32, current_ts
         ).transact({"from": operator})
 
+        contract_with_operator.w3.testing.mine(MIN_RESOLUTION_DELAY)
         contract_with_operator.functions.resolve_dependency(tx_id).transact(
             {"from": operator}
         )
@@ -208,9 +192,6 @@ class TestDependencyResolution:
         is_ready = contract_with_operator.functions.is_transaction_ready(tx_id).call()
         assert is_ready is True
 
-    @pytest.mark.xfail(
-        reason="py-evm 0.10.x has a bug with Vyper enum comparisons - works on real networks"
-    )
     def test_is_transaction_ready_returns_false_for_buffered(
         self,
         contract_with_operator,
@@ -235,9 +216,6 @@ class TestDependencyResolution:
 class TestTransactionExecution:
     """Test transaction execution marking"""
 
-    @pytest.mark.xfail(
-        reason="py-evm 0.10.x has a bug with Vyper enum comparisons - works on real networks"
-    )
     def test_mark_executed_changes_state(
         self,
         contract_with_operator,
@@ -254,6 +232,7 @@ class TestTransactionExecution:
             tx_id, origin_rollup, target_rollup, payload, b"\x00" * 32, current_ts
         ).transact({"from": operator})
 
+        contract_with_operator.w3.testing.mine(MIN_RESOLUTION_DELAY)
         contract_with_operator.functions.resolve_dependency(tx_id).transact(
             {"from": operator}
         )
@@ -262,11 +241,8 @@ class TestTransactionExecution:
         )
 
         state = contract_with_operator.functions.get_transaction_state(tx_id).call()
-        assert state == 3  # EXECUTED
+        assert state == 8  # EXECUTED
 
-    @pytest.mark.xfail(
-        reason="py-evm 0.10.x has a bug with Vyper enum comparisons - works on real networks"
-    )
     def test_cannot_mark_executed_if_not_ready(
         self,
         contract_with_operator,
@@ -290,12 +266,14 @@ class TestTransactionExecution:
 
 
 @pytest.mark.unit
+@pytest.mark.xfail(
+    reason="TesseractBuffer has no mark_transaction_failed yet: "
+    "https://github.com/cryptuon/tesseract/issues/5",
+    strict=True,
+)
 class TestTransactionFailure:
     """Test transaction failure handling"""
 
-    @pytest.mark.xfail(
-        reason="py-evm 0.10.x has a bug with Vyper enum comparisons - works on real networks"
-    )
     def test_mark_failed_changes_state(
         self,
         contract_with_operator,
@@ -317,11 +295,8 @@ class TestTransactionFailure:
         ).transact({"from": operator})
 
         state = contract_with_operator.functions.get_transaction_state(tx_id).call()
-        assert state == 4  # FAILED
+        assert state == 16  # FAILED
 
-    @pytest.mark.xfail(
-        reason="py-evm 0.10.x has a bug with Vyper enum comparisons - works on real networks"
-    )
     def test_mark_failed_emits_event(
         self,
         contract_with_operator,

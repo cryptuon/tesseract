@@ -8,6 +8,8 @@ import pytest
 from eth_tester.exceptions import TransactionFailed
 from web3 import Web3
 
+from tests.conftest import MIN_RESOLUTION_DELAY
+
 # Role constants
 BUFFER_ROLE = Web3.keccak(text="BUFFER_ROLE")
 RESOLVE_ROLE = Web3.keccak(text="RESOLVE_ROLE")
@@ -120,9 +122,6 @@ class TestRoleBasedAccess:
         """Deployer should NOT have BUFFER_ROLE by default"""
         assert contract.functions.has_role(buffer_role, owner).call() is False
 
-    @pytest.mark.xfail(
-        reason="py-evm 0.10.x has a bug with Vyper enum comparisons - works on real networks"
-    )
     def test_account_without_buffer_role_cannot_buffer(
         self,
         contract,
@@ -141,9 +140,6 @@ class TestRoleBasedAccess:
                 tx_id, origin_rollup, target_rollup, payload, b"\x00" * 32, future_ts
             ).transact({"from": unauthorized_user})
 
-    @pytest.mark.xfail(
-        reason="py-evm 0.10.x has a bug with Vyper enum comparisons - works on real networks"
-    )
     def test_account_with_buffer_role_can_buffer(
         self,
         contract,
@@ -165,11 +161,8 @@ class TestRoleBasedAccess:
         ).transact({"from": operator})
 
         state = contract.functions.get_transaction_state(tx_id).call()
-        assert state == 1  # BUFFERED
+        assert state == 2  # BUFFERED
 
-    @pytest.mark.xfail(
-        reason="py-evm 0.10.x has a bug with Vyper enum comparisons - works on real networks"
-    )
     def test_account_without_resolve_role_cannot_resolve(
         self,
         contract_with_operator,
@@ -190,13 +183,11 @@ class TestRoleBasedAccess:
 
         # Try to resolve without role
         with pytest.raises(TransactionFailed):
+            contract_with_operator.w3.testing.mine(MIN_RESOLUTION_DELAY)
             contract_with_operator.functions.resolve_dependency(tx_id).transact(
                 {"from": unauthorized_user}
             )
 
-    @pytest.mark.xfail(
-        reason="py-evm 0.10.x has a bug with Vyper enum comparisons - works on real networks"
-    )
     def test_account_with_resolve_role_can_resolve(
         self,
         contract_with_operator,
@@ -215,12 +206,13 @@ class TestRoleBasedAccess:
         ).transact({"from": operator})
 
         # Resolve
+        contract_with_operator.w3.testing.mine(MIN_RESOLUTION_DELAY)
         contract_with_operator.functions.resolve_dependency(tx_id).transact(
             {"from": operator}
         )
 
         state = contract_with_operator.functions.get_transaction_state(tx_id).call()
-        assert state == 2  # READY
+        assert state == 4  # READY
 
 
 @pytest.mark.unit

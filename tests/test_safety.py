@@ -46,9 +46,6 @@ class TestEmergencyPause:
         assert len(events) == 1
         assert events[0]["args"]["caller"] == owner
 
-    @pytest.mark.xfail(
-        reason="py-evm 0.10.x has a bug with Vyper enum comparisons - works on real networks"
-    )
     def test_cannot_buffer_when_paused(
         self,
         contract_with_operator,
@@ -69,9 +66,6 @@ class TestEmergencyPause:
                 tx_id, origin_rollup, target_rollup, payload, b"\x00" * 32, future_ts
             ).transact({"from": operator})
 
-    @pytest.mark.xfail(
-        reason="py-evm 0.10.x has a bug with Vyper enum comparisons - works on real networks"
-    )
     def test_can_buffer_after_unpause(
         self,
         contract_with_operator,
@@ -93,7 +87,7 @@ class TestEmergencyPause:
         ).transact({"from": operator})
 
         state = contract_with_operator.functions.get_transaction_state(tx_id).call()
-        assert state == 1  # BUFFERED
+        assert state == 2  # BUFFERED
 
 
 @pytest.mark.unit

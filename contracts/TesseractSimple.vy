@@ -19,6 +19,9 @@ event TransactionFailed:
     reason: String[100]
 
 # Transaction states
+# NOTE: Vyper 0.3.x enum members are bit flags starting at 1, so EMPTY == 1 and an
+# unset storage slot (0) is NOT EMPTY. Test for "does not exist" with
+# `== empty(<Enum>)`, never `== <Enum>.EMPTY`.
 enum State:
     EMPTY
     BUFFERED
@@ -81,7 +84,7 @@ def buffer_transaction(
     assert target_rollup != empty(address), "Invalid target rollup"
     assert origin_rollup != target_rollup, "Origin and target must be different"
     assert timestamp >= block.timestamp, "Timestamp cannot be in the past"
-    assert self.transactions[tx_id].state == State.EMPTY, "Transaction already exists"
+    assert self.transactions[tx_id].state == empty(State), "Transaction already exists"
 
     # Store transaction
     self.transactions[tx_id] = Transaction({

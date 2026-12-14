@@ -18,6 +18,9 @@ BUFFER_ROLE = Web3.keccak(text="BUFFER_ROLE")
 RESOLVE_ROLE = Web3.keccak(text="RESOLVE_ROLE")
 ADMIN_ROLE = Web3.keccak(text="ADMIN_ROLE")
 
+# Blocks that must pass between buffering and resolving (TesseractBuffer.vy)
+MIN_RESOLUTION_DELAY = 2
+
 CONTRACT_PATH = Path(__file__).parent.parent / "contracts" / "TesseractBuffer.vy"
 
 
@@ -257,14 +260,18 @@ def helper_with_operator(contract_with_operator, w3, owner):
     return ContractHelper(contract_with_operator, w3, owner)
 
 
-# Transaction state enum values (matching Vyper enum)
+# Transaction state enum values (matching the Vyper enum).
+# Vyper 0.3.x enums are bit flags starting at 1, so the values are powers of two
+# and an unknown tx_id returns 0 (not EMPTY).
 class TransactionState:
-    EMPTY = 0
-    BUFFERED = 1
-    READY = 2
-    EXECUTED = 3
-    FAILED = 4
-    EXPIRED = 5
+    UNSET = 0
+    EMPTY = 1
+    BUFFERED = 2
+    READY = 4
+    EXECUTED = 8
+    FAILED = 16
+    EXPIRED = 32
+    REFUNDED = 64
 
 
 @pytest.fixture
