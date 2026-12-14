@@ -5,12 +5,13 @@ Provides deployed contract instances, account fixtures, and test utilities
 for comprehensive testing of TesseractBuffer.vy.
 """
 
-import pytest
+import os
 from pathlib import Path
-from web3 import Web3
+
+import pytest
 from eth_tester import EthereumTester, PyEVMBackend
 from vyper import compile_code
-import os
+from web3 import Web3
 
 # Constants matching TesseractBuffer.vy
 BUFFER_ROLE = Web3.keccak(text="BUFFER_ROLE")
@@ -23,29 +24,26 @@ CONTRACT_PATH = Path(__file__).parent.parent / "contracts" / "TesseractBuffer.vy
 @pytest.fixture(scope="session")
 def contract_source():
     """Load contract source code once per test session"""
-    with open(CONTRACT_PATH, 'r') as f:
+    with open(CONTRACT_PATH) as f:
         return f.read()
 
 
 @pytest.fixture(scope="session")
 def compiled_contract(contract_source):
     """Compile contract once per test session"""
-    return compile_code(
-        contract_source,
-        output_formats=['bytecode', 'abi']
-    )
+    return compile_code(contract_source, output_formats=["bytecode", "abi"])
 
 
 @pytest.fixture(scope="session")
 def contract_abi(compiled_contract):
     """Extract ABI from compiled contract"""
-    return compiled_contract['abi']
+    return compiled_contract["abi"]
 
 
 @pytest.fixture(scope="session")
 def contract_bytecode(compiled_contract):
     """Extract bytecode from compiled contract"""
-    return compiled_contract['bytecode']
+    return compiled_contract["bytecode"]
 
 
 @pytest.fixture
@@ -58,6 +56,7 @@ def eth_tester():
 def w3(eth_tester):
     """Create Web3 instance connected to EthereumTester"""
     from web3.providers.eth_tester import EthereumTesterProvider
+
     return Web3(EthereumTesterProvider(eth_tester))
 
 
@@ -101,26 +100,23 @@ def emergency_admin(accounts):
 def contract(w3, contract_abi, contract_bytecode, owner):
     """Deploy a fresh contract instance for each test"""
     Contract = w3.eth.contract(abi=contract_abi, bytecode=contract_bytecode)
-    tx_hash = Contract.constructor().transact({'from': owner})
+    tx_hash = Contract.constructor().transact({"from": owner})
     tx_receipt = w3.eth.wait_for_transaction_receipt(tx_hash)
-    return w3.eth.contract(
-        address=tx_receipt.contractAddress,
-        abi=contract_abi
-    )
+    return w3.eth.contract(address=tx_receipt.contractAddress, abi=contract_abi)
 
 
 @pytest.fixture
 def contract_with_operator(contract, owner, operator):
     """Contract with an authorized operator (has BUFFER_ROLE and RESOLVE_ROLE)"""
-    contract.functions.grant_role(BUFFER_ROLE, operator).transact({'from': owner})
-    contract.functions.grant_role(RESOLVE_ROLE, operator).transact({'from': owner})
+    contract.functions.grant_role(BUFFER_ROLE, operator).transact({"from": owner})
+    contract.functions.grant_role(RESOLVE_ROLE, operator).transact({"from": owner})
     return contract
 
 
 @pytest.fixture
 def contract_with_resolver(contract, owner, resolver):
     """Contract with a resolver (has RESOLVE_ROLE only)"""
-    contract.functions.grant_role(RESOLVE_ROLE, resolver).transact({'from': owner})
+    contract.functions.grant_role(RESOLVE_ROLE, resolver).transact({"from": owner})
     return contract
 
 
@@ -174,26 +170,26 @@ def target_rollup(accounts):
 @pytest.fixture
 def current_timestamp(w3):
     """Get current block timestamp"""
-    return w3.eth.get_block('latest').timestamp
+    return w3.eth.get_block("latest").timestamp
 
 
 @pytest.fixture
 def future_timestamp(w3):
     """Get a timestamp in the future (recalculated at use time)"""
     # Get fresh timestamp and add buffer
-    return w3.eth.get_block('latest').timestamp + 60
+    return w3.eth.get_block("latest").timestamp + 60
 
 
 @pytest.fixture
 def past_timestamp(w3):
     """Get a timestamp in the past"""
-    return w3.eth.get_block('latest').timestamp - 10
+    return w3.eth.get_block("latest").timestamp - 10
 
 
 @pytest.fixture
 def far_future_timestamp(w3):
     """Get a timestamp more than 24 hours in the future (invalid)"""
-    return w3.eth.get_block('latest').timestamp + 100000  # ~27 hours
+    return w3.eth.get_block("latest").timestamp + 100000  # ~27 hours
 
 
 class ContractHelper:
@@ -212,24 +208,28 @@ class ContractHelper:
         payload: bytes,
         dependency_id: bytes = None,
         timestamp: int = None,
-        sender: str = None
+        sender: str = None,
     ):
         """Buffer a transaction with defaults"""
         if dependency_id is None:
-            dependency_id = b'\x00' * 32
+            dependency_id = b"\x00" * 32
         if timestamp is None:
-            timestamp = self.w3.eth.get_block('latest').timestamp + 5
+            timestamp = self.w3.eth.get_block("latest").timestamp + 5
         if sender is None:
             sender = self.owner
 
         return self.contract.functions.buffer_transaction(
             tx_id, origin, target, payload, dependency_id, timestamp
-        ).transact({'from': sender})
+        ).transact({"from": sender})
 
     def grant_operator_roles(self, account: str):
         """Grant both BUFFER_ROLE and RESOLVE_ROLE to account"""
-        self.contract.functions.grant_role(BUFFER_ROLE, account).transact({'from': self.owner})
-        self.contract.functions.grant_role(RESOLVE_ROLE, account).transact({'from': self.owner})
+        self.contract.functions.grant_role(BUFFER_ROLE, account).transact(
+            {"from": self.owner}
+        )
+        self.contract.functions.grant_role(RESOLVE_ROLE, account).transact(
+            {"from": self.owner}
+        )
 
     def mine_blocks(self, count: int):
         """Mine additional blocks (advances time by ~15 seconds per block in eth_tester)"""

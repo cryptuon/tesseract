@@ -4,10 +4,12 @@ Tesseract Initialization Script
 Sets up roles and initial configuration for the deployed contract
 """
 
-import os
 import json
+import os
 import sys
-from ape import accounts, Contract, networks
+
+from ape import Contract, accounts, networks
+
 
 def load_deployment_info():
     """Load deployment information from file."""
@@ -15,12 +17,13 @@ def load_deployment_info():
     filename = f"deployments/{current_network}_deployment.json"
 
     try:
-        with open(filename, "r") as f:
+        with open(filename) as f:
             return json.load(f)
     except FileNotFoundError:
         print(f"❌ Deployment file not found: {filename}")
         print("Please deploy the contract first using: ape run scripts/deploy.py")
         sys.exit(1)
+
 
 def main():
     """Main initialization function."""
@@ -59,7 +62,9 @@ def main():
     # Verify contract owner
     current_owner = contract.owner()
     if current_owner != deployer.address:
-        print(f"❌ Deployer address mismatch. Expected: {deployer.address}, Got: {current_owner}")
+        print(
+            f"❌ Deployer address mismatch. Expected: {deployer.address}, Got: {current_owner}"
+        )
         return
 
     print("🔑 Setting up roles...")
@@ -76,7 +81,7 @@ def main():
             tx = contract.grant_role(buffer_role, operator.address, sender=deployer)
             print(f"✅ Buffer role granted. Tx: {tx.txn_hash}")
         else:
-            print(f"ℹ️  Operator already has BUFFER_ROLE")
+            print("ℹ️  Operator already has BUFFER_ROLE")
 
         # Grant RESOLVE_ROLE to resolver
         if not contract.has_role(resolve_role, resolver.address):
@@ -84,7 +89,7 @@ def main():
             tx = contract.grant_role(resolve_role, resolver.address, sender=deployer)
             print(f"✅ Resolve role granted. Tx: {tx.txn_hash}")
         else:
-            print(f"ℹ️  Resolver already has RESOLVE_ROLE")
+            print("ℹ️  Resolver already has RESOLVE_ROLE")
 
         # Grant ADMIN_ROLE to operator (for operational management)
         if not contract.has_role(admin_role, operator.address):
@@ -92,7 +97,7 @@ def main():
             tx = contract.grant_role(admin_role, operator.address, sender=deployer)
             print(f"✅ Admin role granted. Tx: {tx.txn_hash}")
         else:
-            print(f"ℹ️  Operator already has ADMIN_ROLE")
+            print("ℹ️  Operator already has ADMIN_ROLE")
 
     except Exception as e:
         print(f"❌ Error setting up roles: {e}")
@@ -118,8 +123,12 @@ def main():
         # Set circuit breaker threshold
         circuit_breaker_threshold = int(os.getenv("CIRCUIT_BREAKER_THRESHOLD", "50"))
         if contract.circuit_breaker_threshold() != circuit_breaker_threshold:
-            print(f"🔄 Setting circuit breaker threshold to {circuit_breaker_threshold}")
-            tx = contract.set_circuit_breaker_threshold(circuit_breaker_threshold, sender=deployer)
+            print(
+                f"🔄 Setting circuit breaker threshold to {circuit_breaker_threshold}"
+            )
+            tx = contract.set_circuit_breaker_threshold(
+                circuit_breaker_threshold, sender=deployer
+            )
             print(f"✅ Circuit breaker threshold set. Tx: {tx.txn_hash}")
 
         # Set emergency admin if different from deployer
@@ -136,8 +145,12 @@ def main():
     print("🔍 Verifying configuration...")
 
     # Verify roles
-    print(f"👤 Operator BUFFER_ROLE: {contract.has_role(buffer_role, operator.address)}")
-    print(f"👤 Resolver RESOLVE_ROLE: {contract.has_role(resolve_role, resolver.address)}")
+    print(
+        f"👤 Operator BUFFER_ROLE: {contract.has_role(buffer_role, operator.address)}"
+    )
+    print(
+        f"👤 Resolver RESOLVE_ROLE: {contract.has_role(resolve_role, resolver.address)}"
+    )
     print(f"👤 Operator ADMIN_ROLE: {contract.has_role(admin_role, operator.address)}")
 
     # Verify parameters
@@ -156,7 +169,7 @@ def main():
         "coordination_window": contract.coordination_window(),
         "max_payload_size": contract.max_payload_size(),
         "circuit_breaker_threshold": contract.circuit_breaker_threshold(),
-        "emergency_admin": contract.emergency_admin()
+        "emergency_admin": contract.emergency_admin(),
     }
 
     current_network = networks.active_provider.network.name
@@ -172,6 +185,7 @@ def main():
     print("2. Set up monitoring and alerts")
     print("3. Configure cross-chain coordination")
     print("4. Deploy to other networks if needed")
+
 
 if __name__ == "__main__":
     main()

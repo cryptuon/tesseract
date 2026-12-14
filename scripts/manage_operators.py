@@ -8,12 +8,13 @@ Manages operator roles for the TesseractBuffer contract.
 - List current operators and their roles
 """
 
+import json
 import os
 import sys
-import json
 from pathlib import Path
-from web3 import Web3
+
 from dotenv import load_dotenv
+from web3 import Web3
 
 load_dotenv()
 
@@ -62,10 +63,7 @@ def load_contract(network: str):
     with open(abi_file) as f:
         abi = json.load(f)
 
-    contract = w3.eth.contract(
-        address=deployment['contract_address'],
-        abi=abi
-    )
+    contract = w3.eth.contract(address=deployment["contract_address"], abi=abi)
 
     return w3, contract
 
@@ -87,17 +85,19 @@ def send_transaction(w3, contract, func, account_address, account):
     if account:
         # Sign and send for testnet/mainnet
         nonce = w3.eth.get_transaction_count(account_address)
-        tx = func.build_transaction({
-            'from': account_address,
-            'nonce': nonce,
-            'gas': 100000,
-            'gasPrice': w3.eth.gas_price
-        })
+        tx = func.build_transaction(
+            {
+                "from": account_address,
+                "nonce": nonce,
+                "gas": 100000,
+                "gasPrice": w3.eth.gas_price,
+            }
+        )
         signed = account.sign_transaction(tx)
         tx_hash = w3.eth.send_raw_transaction(signed.raw_transaction)
     else:
         # Direct transact for local
-        tx_hash = func.transact({'from': account_address})
+        tx_hash = func.transact({"from": account_address})
 
     receipt = w3.eth.wait_for_transaction_receipt(tx_hash)
     return receipt
@@ -113,7 +113,7 @@ def add_operator(network: str, operator_address: str):
     # Check current owner
     owner = contract.functions.owner().call()
     if account_address.lower() != owner.lower():
-        print(f"[ERROR] Only owner can add operators")
+        print("[ERROR] Only owner can add operators")
         print(f"        Owner: {owner}")
         print(f"        Your address: {account_address}")
         return False
@@ -130,9 +130,11 @@ def add_operator(network: str, operator_address: str):
     if not has_buffer:
         print("Granting BUFFER_ROLE...")
         receipt = send_transaction(
-            w3, contract,
+            w3,
+            contract,
             contract.functions.grant_role(BUFFER_ROLE, operator_address),
-            account_address, account
+            account_address,
+            account,
         )
         print(f"  TX: {receipt.transactionHash.hex()}")
         print(f"  Gas: {receipt.gasUsed:,}")
@@ -141,14 +143,16 @@ def add_operator(network: str, operator_address: str):
     if not has_resolve:
         print("Granting RESOLVE_ROLE...")
         receipt = send_transaction(
-            w3, contract,
+            w3,
+            contract,
             contract.functions.grant_role(RESOLVE_ROLE, operator_address),
-            account_address, account
+            account_address,
+            account,
         )
         print(f"  TX: {receipt.transactionHash.hex()}")
         print(f"  Gas: {receipt.gasUsed:,}")
 
-    print(f"[OK] Operator added successfully")
+    print("[OK] Operator added successfully")
     return True
 
 
@@ -162,7 +166,7 @@ def remove_operator(network: str, operator_address: str):
     # Check current owner
     owner = contract.functions.owner().call()
     if account_address.lower() != owner.lower():
-        print(f"[ERROR] Only owner can remove operators")
+        print("[ERROR] Only owner can remove operators")
         return False
 
     # Check current roles
@@ -177,9 +181,11 @@ def remove_operator(network: str, operator_address: str):
     if has_buffer:
         print("Revoking BUFFER_ROLE...")
         receipt = send_transaction(
-            w3, contract,
+            w3,
+            contract,
             contract.functions.revoke_role(BUFFER_ROLE, operator_address),
-            account_address, account
+            account_address,
+            account,
         )
         print(f"  TX: {receipt.transactionHash.hex()}")
         print(f"  Gas: {receipt.gasUsed:,}")
@@ -188,14 +194,16 @@ def remove_operator(network: str, operator_address: str):
     if has_resolve:
         print("Revoking RESOLVE_ROLE...")
         receipt = send_transaction(
-            w3, contract,
+            w3,
+            contract,
             contract.functions.revoke_role(RESOLVE_ROLE, operator_address),
-            account_address, account
+            account_address,
+            account,
         )
         print(f"  TX: {receipt.transactionHash.hex()}")
         print(f"  Gas: {receipt.gasUsed:,}")
 
-    print(f"[OK] Operator removed successfully")
+    print("[OK] Operator removed successfully")
     return True
 
 
@@ -252,9 +260,13 @@ def main():
     import argparse
 
     parser = argparse.ArgumentParser(description="Manage Tesseract operators")
-    parser.add_argument("network", help="Network (local, sepolia, amoy, arbitrum_sepolia, optimism_sepolia, base_sepolia)")
-    parser.add_argument("action", nargs="?", default="list",
-                        help="Action: add, remove, check, list")
+    parser.add_argument(
+        "network",
+        help="Network (local, sepolia, amoy, arbitrum_sepolia, optimism_sepolia, base_sepolia)",
+    )
+    parser.add_argument(
+        "action", nargs="?", default="list", help="Action: add, remove, check, list"
+    )
     parser.add_argument("address", nargs="?", help="Operator address")
 
     args = parser.parse_args()

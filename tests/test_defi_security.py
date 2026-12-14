@@ -11,16 +11,16 @@ Note: These tests may fail on py-evm 0.10.x due to enum comparison bug.
 They work correctly on real networks (testnets/mainnet) and with other EVM backends.
 """
 
-import pytest
-from web3 import Web3
-from eth_utils import keccak
 from pathlib import Path
+
+import pytest
+from eth_utils import keccak
 from vyper import compile_code
+from web3 import Web3
 
 # Mark for py-evm enum bug - tests work on real networks
 pytestmark = pytest.mark.xfail(
-    reason="py-evm 0.10.x enum comparison bug - works on real networks",
-    strict=False
+    reason="py-evm 0.10.x enum comparison bug - works on real networks", strict=False
 )
 
 
@@ -32,19 +32,19 @@ def defi_contract(w3, owner, operator):
     with open(contract_path) as f:
         source = f.read()
 
-    compiled = compile_code(source, output_formats=['bytecode', 'abi'])
+    compiled = compile_code(source, output_formats=["bytecode", "abi"])
 
-    Contract = w3.eth.contract(abi=compiled['abi'], bytecode=compiled['bytecode'])
-    tx_hash = Contract.constructor().transact({'from': owner})
+    Contract = w3.eth.contract(abi=compiled["abi"], bytecode=compiled["bytecode"])
+    tx_hash = Contract.constructor().transact({"from": owner})
     tx_receipt = w3.eth.wait_for_transaction_receipt(tx_hash)
 
-    contract = w3.eth.contract(address=tx_receipt.contractAddress, abi=compiled['abi'])
+    contract = w3.eth.contract(address=tx_receipt.contractAddress, abi=compiled["abi"])
 
     # Grant roles to operator
     BUFFER_ROLE = Web3.keccak(text="BUFFER_ROLE")
     RESOLVE_ROLE = Web3.keccak(text="RESOLVE_ROLE")
-    contract.functions.grant_role(BUFFER_ROLE, operator).transact({'from': owner})
-    contract.functions.grant_role(RESOLVE_ROLE, operator).transact({'from': owner})
+    contract.functions.grant_role(BUFFER_ROLE, operator).transact({"from": owner})
+    contract.functions.grant_role(RESOLVE_ROLE, operator).transact({"from": owner})
 
     return contract
 
@@ -58,20 +58,25 @@ class TestFlashLoanProtection:
         origin = "0x1111111111111111111111111111111111111111"
         target = "0x2222222222222222222222222222222222222222"
         payload = b"test_payload"
-        future_ts = w3.eth.get_block('latest').timestamp + 60
+        future_ts = w3.eth.get_block("latest").timestamp + 60
 
         # Buffer transaction
         defi_contract.functions.buffer_transaction(
-            tx_id, origin, target, payload,
-            bytes(32), future_ts
-        ).transact({'from': operator})
+            tx_id, origin, target, payload, bytes(32), future_ts
+        ).transact({"from": operator})
 
         # Try to resolve immediately - should fail due to MIN_RESOLUTION_DELAY
         with pytest.raises(Exception) as exc_info:
-            defi_contract.functions.resolve_dependency(tx_id).transact({'from': operator})
+            defi_contract.functions.resolve_dependency(tx_id).transact(
+                {"from": operator}
+            )
 
         error_msg = str(exc_info.value).lower()
-        assert "flash loan" in error_msg or "too soon" in error_msg or "revert" in error_msg
+        assert (
+            "flash loan" in error_msg
+            or "too soon" in error_msg
+            or "revert" in error_msg
+        )
 
 
 class TestCommitReveal:
@@ -82,7 +87,7 @@ class TestCommitReveal:
         tx_id = keccak(b"commit_reveal_test")
         origin = "0x1111111111111111111111111111111111111111"
         target = "0x2222222222222222222222222222222222222222"
-        future_ts = w3.eth.get_block('latest').timestamp + 60
+        future_ts = w3.eth.get_block("latest").timestamp + 60
 
         # Create commitment
         payload = b"secret_swap_data"
@@ -91,11 +96,15 @@ class TestCommitReveal:
 
         # Buffer with commitment
         defi_contract.functions.buffer_transaction_with_commitment(
-            tx_id, origin, target, commitment_hash,
-            bytes(32), future_ts,
+            tx_id,
+            origin,
+            target,
+            commitment_hash,
+            bytes(32),
+            future_ts,
             bytes(32),  # no swap group
-            operator  # refund_recipient
-        ).transact({'from': operator})
+            operator,  # refund_recipient
+        ).transact({"from": operator})
 
         # Verify transaction is buffered
         tx = defi_contract.functions.get_transaction(tx_id).call()
@@ -106,7 +115,7 @@ class TestCommitReveal:
         tx_id = keccak(b"wrong_secret_test")
         origin = "0x1111111111111111111111111111111111111111"
         target = "0x2222222222222222222222222222222222222222"
-        future_ts = w3.eth.get_block('latest').timestamp + 60
+        future_ts = w3.eth.get_block("latest").timestamp + 60
 
         payload = b"real_payload_data"
         real_secret = keccak(b"real_secret")
@@ -115,10 +124,15 @@ class TestCommitReveal:
 
         # Buffer
         defi_contract.functions.buffer_transaction_with_commitment(
-            tx_id, origin, target, commitment_hash,
-            bytes(32), future_ts,
-            bytes(32), operator
-        ).transact({'from': operator})
+            tx_id,
+            origin,
+            target,
+            commitment_hash,
+            bytes(32),
+            future_ts,
+            bytes(32),
+            operator,
+        ).transact({"from": operator})
 
         # Mine a block
         w3.testing.mine()
@@ -127,10 +141,12 @@ class TestCommitReveal:
         with pytest.raises(Exception) as exc_info:
             defi_contract.functions.reveal_transaction(
                 tx_id, payload, wrong_secret
-            ).transact({'from': operator})
+            ).transact({"from": operator})
 
         error_msg = str(exc_info.value).lower()
-        assert "mismatch" in error_msg or "invalid" in error_msg or "revert" in error_msg
+        assert (
+            "mismatch" in error_msg or "invalid" in error_msg or "revert" in error_msg
+        )
 
 
 class TestSwapGroups:
@@ -141,27 +157,37 @@ class TestSwapGroups:
         swap_group_id = keccak(b"swap_group_1")
         tx_id_1 = keccak(b"leg_1")
         tx_id_2 = keccak(b"leg_2")
-        future_ts = w3.eth.get_block('latest').timestamp + 60
+        future_ts = w3.eth.get_block("latest").timestamp + 60
 
         origin = "0x1111111111111111111111111111111111111111"
         target = "0x2222222222222222222222222222222222222222"
 
         # Buffer first leg with swap group
         defi_contract.functions.buffer_transaction_with_commitment(
-            tx_id_1, origin, target, keccak(b"c1"),
-            bytes(32), future_ts,
-            swap_group_id, operator
-        ).transact({'from': operator})
+            tx_id_1,
+            origin,
+            target,
+            keccak(b"c1"),
+            bytes(32),
+            future_ts,
+            swap_group_id,
+            operator,
+        ).transact({"from": operator})
 
         # Check group count
         assert defi_contract.functions.swap_group_count(swap_group_id).call() == 1
 
         # Buffer second leg
         defi_contract.functions.buffer_transaction_with_commitment(
-            tx_id_2, target, origin, keccak(b"c2"),
-            bytes(32), future_ts,
-            swap_group_id, operator
-        ).transact({'from': operator})
+            tx_id_2,
+            target,
+            origin,
+            keccak(b"c2"),
+            bytes(32),
+            future_ts,
+            swap_group_id,
+            operator,
+        ).transact({"from": operator})
 
         assert defi_contract.functions.swap_group_count(swap_group_id).call() == 2
 
@@ -169,21 +195,20 @@ class TestSwapGroups:
         """Can add an existing transaction to a swap group."""
         swap_group_id = keccak(b"add_to_group")
         tx_id = keccak(b"add_tx")
-        future_ts = w3.eth.get_block('latest').timestamp + 60
+        future_ts = w3.eth.get_block("latest").timestamp + 60
 
         origin = "0x1111111111111111111111111111111111111111"
         target = "0x2222222222222222222222222222222222222222"
 
         # Buffer without swap group
         defi_contract.functions.buffer_transaction(
-            tx_id, origin, target, b"payload",
-            bytes(32), future_ts
-        ).transact({'from': operator})
+            tx_id, origin, target, b"payload", bytes(32), future_ts
+        ).transact({"from": operator})
 
         # Add to swap group
-        defi_contract.functions.add_to_swap_group(
-            tx_id, swap_group_id
-        ).transact({'from': operator})
+        defi_contract.functions.add_to_swap_group(tx_id, swap_group_id).transact(
+            {"from": operator}
+        )
 
         # Verify
         assert defi_contract.functions.swap_group_count(swap_group_id).call() == 1
@@ -193,46 +218,66 @@ class TestSwapGroups:
         swap_group_id = keccak(b"full_group")
         origin = "0x1111111111111111111111111111111111111111"
         target = "0x2222222222222222222222222222222222222222"
-        future_ts = w3.eth.get_block('latest').timestamp + 60
+        future_ts = w3.eth.get_block("latest").timestamp + 60
 
         # Fill group to max (4)
         for i in range(4):
             tx_id = keccak(f"tx_{i}".encode())
             defi_contract.functions.buffer_transaction_with_commitment(
-                tx_id, origin, target, keccak(f"c_{i}".encode()),
-                bytes(32), future_ts,
-                swap_group_id, operator
-            ).transact({'from': operator})
+                tx_id,
+                origin,
+                target,
+                keccak(f"c_{i}".encode()),
+                bytes(32),
+                future_ts,
+                swap_group_id,
+                operator,
+            ).transact({"from": operator})
 
         # Try to add 5th - should fail
         with pytest.raises(Exception) as exc_info:
             defi_contract.functions.buffer_transaction_with_commitment(
-                keccak(b"tx_5"), origin, target, keccak(b"c_5"),
-                bytes(32), future_ts,
-                swap_group_id, operator
-            ).transact({'from': operator})
+                keccak(b"tx_5"),
+                origin,
+                target,
+                keccak(b"c_5"),
+                bytes(32),
+                future_ts,
+                swap_group_id,
+                operator,
+            ).transact({"from": operator})
 
-        assert "full" in str(exc_info.value).lower() or "revert" in str(exc_info.value).lower()
+        assert (
+            "full" in str(exc_info.value).lower()
+            or "revert" in str(exc_info.value).lower()
+        )
 
     def test_get_swap_group_status(self, defi_contract, operator, w3):
         """Can query swap group status."""
         swap_group_id = keccak(b"status_group")
         tx_id = keccak(b"status_tx")
-        future_ts = w3.eth.get_block('latest').timestamp + 60
+        future_ts = w3.eth.get_block("latest").timestamp + 60
 
         origin = "0x1111111111111111111111111111111111111111"
         target = "0x2222222222222222222222222222222222222222"
 
         defi_contract.functions.buffer_transaction_with_commitment(
-            tx_id, origin, target, keccak(b"c1"),
-            bytes(32), future_ts,
-            swap_group_id, operator
-        ).transact({'from': operator})
+            tx_id,
+            origin,
+            target,
+            keccak(b"c1"),
+            bytes(32),
+            future_ts,
+            swap_group_id,
+            operator,
+        ).transact({"from": operator})
 
-        total, ready, all_ready = defi_contract.functions.get_swap_group_status(swap_group_id).call()
+        total, ready, all_ready = defi_contract.functions.get_swap_group_status(
+            swap_group_id
+        ).call()
         assert total == 1
         assert ready == 0
-        assert all_ready == False
+        assert all_ready is False
 
 
 class TestRefundMechanism:
@@ -243,18 +288,20 @@ class TestRefundMechanism:
         tx_id = keccak(b"no_refund_test")
         origin = "0x1111111111111111111111111111111111111111"
         target = "0x2222222222222222222222222222222222222222"
-        future_ts = w3.eth.get_block('latest').timestamp + 60
+        future_ts = w3.eth.get_block("latest").timestamp + 60
 
         defi_contract.functions.buffer_transaction(
-            tx_id, origin, target, b"payload",
-            bytes(32), future_ts
-        ).transact({'from': operator})
+            tx_id, origin, target, b"payload", bytes(32), future_ts
+        ).transact({"from": operator})
 
         # Try to claim refund - should fail
         with pytest.raises(Exception) as exc_info:
-            defi_contract.functions.claim_refund(tx_id).transact({'from': operator})
+            defi_contract.functions.claim_refund(tx_id).transact({"from": operator})
 
-        assert "refundable" in str(exc_info.value).lower() or "revert" in str(exc_info.value).lower()
+        assert (
+            "refundable" in str(exc_info.value).lower()
+            or "revert" in str(exc_info.value).lower()
+        )
 
 
 class TestAtomicSwapCoordinator:
@@ -263,24 +310,22 @@ class TestAtomicSwapCoordinator:
     @pytest.fixture
     def swap_contract(self, w3, owner):
         """Deploy AtomicSwapCoordinator for testing."""
-        contract_path = Path(__file__).parent.parent / "contracts" / "AtomicSwapCoordinator.vy"
+        contract_path = (
+            Path(__file__).parent.parent / "contracts" / "AtomicSwapCoordinator.vy"
+        )
         with open(contract_path) as f:
             source = f.read()
 
-        compiled = compile_code(source, output_formats=['abi', 'bytecode'])
+        compiled = compile_code(source, output_formats=["abi", "bytecode"])
 
         SwapContract = w3.eth.contract(
-            abi=compiled['abi'],
-            bytecode=compiled['bytecode']
+            abi=compiled["abi"], bytecode=compiled["bytecode"]
         )
 
-        tx_hash = SwapContract.constructor().transact({'from': owner})
+        tx_hash = SwapContract.constructor().transact({"from": owner})
         tx_receipt = w3.eth.wait_for_transaction_receipt(tx_hash)
 
-        return w3.eth.contract(
-            address=tx_receipt.contractAddress,
-            abi=compiled['abi']
-        )
+        return w3.eth.contract(address=tx_receipt.contractAddress, abi=compiled["abi"])
 
     def test_create_swap_order(self, swap_contract, owner, w3):
         """Can create a swap order."""
@@ -291,17 +336,21 @@ class TestAtomicSwapCoordinator:
         want_chain = "0x2222222222222222222222222222222222222222"
         want_token = "0xBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
 
-        deadline = w3.eth.get_block('latest').timestamp + 3600  # 1 hour
+        deadline = w3.eth.get_block("latest").timestamp + 3600  # 1 hour
 
         swap_contract.functions.create_swap_order(
             order_id,
-            offer_chain, offer_token, 1000,
-            want_chain, want_token, 2000,
+            offer_chain,
+            offer_token,
+            1000,
+            want_chain,
+            want_token,
+            2000,
             1800,  # min_receive
             deadline,
             50,  # 0.5% relayer reward
-            "0x0000000000000000000000000000000000000000"  # open order
-        ).transact({'from': owner})
+            "0x0000000000000000000000000000000000000000",  # open order
+        ).transact({"from": owner})
 
         order = swap_contract.functions.get_order(order_id).call()
         assert order[0] == order_id
@@ -319,21 +368,27 @@ class TestAtomicSwapCoordinator:
         want_chain = "0x2222222222222222222222222222222222222222"
         want_token = "0xBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
 
-        deadline = w3.eth.get_block('latest').timestamp + 3600
+        deadline = w3.eth.get_block("latest").timestamp + 3600
 
         # Create order
         swap_contract.functions.create_swap_order(
             order_id,
-            offer_chain, offer_token, 1000,
-            want_chain, want_token, 2000,
-            1800, deadline, 50,
-            "0x0000000000000000000000000000000000000000"
-        ).transact({'from': owner})
+            offer_chain,
+            offer_token,
+            1000,
+            want_chain,
+            want_token,
+            2000,
+            1800,
+            deadline,
+            50,
+            "0x0000000000000000000000000000000000000000",
+        ).transact({"from": owner})
 
         # Take order (full fill)
-        swap_contract.functions.take_swap_order(
-            order_id, 1000  # full amount
-        ).transact({'from': taker})
+        swap_contract.functions.take_swap_order(order_id, 1000).transact(  # full amount
+            {"from": taker}
+        )
 
         order = swap_contract.functions.get_order(order_id).call()
         assert order[13] == 1000  # filled_offer_amount
@@ -348,18 +403,26 @@ class TestAtomicSwapCoordinator:
         want_chain = "0x2222222222222222222222222222222222222222"
         want_token = "0xBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
 
-        deadline = w3.eth.get_block('latest').timestamp + 3600
+        deadline = w3.eth.get_block("latest").timestamp + 3600
 
         swap_contract.functions.create_swap_order(
             order_id,
-            offer_chain, offer_token, 1000,
-            want_chain, want_token, 2000,
-            1800, deadline, 50,
-            "0x0000000000000000000000000000000000000000"
-        ).transact({'from': owner})
+            offer_chain,
+            offer_token,
+            1000,
+            want_chain,
+            want_token,
+            2000,
+            1800,
+            deadline,
+            50,
+            "0x0000000000000000000000000000000000000000",
+        ).transact({"from": owner})
 
         # Calculate for partial fill
-        expected = swap_contract.functions.calculate_expected_receive(order_id, 500).call()
+        expected = swap_contract.functions.calculate_expected_receive(
+            order_id, 500
+        ).call()
         assert expected == 1000  # 500 * 2000 / 1000 = 1000
 
     def test_cancel_order(self, swap_contract, owner, w3):
@@ -371,18 +434,24 @@ class TestAtomicSwapCoordinator:
         want_chain = "0x2222222222222222222222222222222222222222"
         want_token = "0xBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
 
-        deadline = w3.eth.get_block('latest').timestamp + 3600
+        deadline = w3.eth.get_block("latest").timestamp + 3600
 
         swap_contract.functions.create_swap_order(
             order_id,
-            offer_chain, offer_token, 1000,
-            want_chain, want_token, 2000,
-            1800, deadline, 50,
-            "0x0000000000000000000000000000000000000000"
-        ).transact({'from': owner})
+            offer_chain,
+            offer_token,
+            1000,
+            want_chain,
+            want_token,
+            2000,
+            1800,
+            deadline,
+            50,
+            "0x0000000000000000000000000000000000000000",
+        ).transact({"from": owner})
 
         # Cancel
-        swap_contract.functions.cancel_order(order_id).transact({'from': owner})
+        swap_contract.functions.cancel_order(order_id).transact({"from": owner})
 
         order = swap_contract.functions.get_order(order_id).call()
         assert order[11] == 6  # CANCELLED state
@@ -397,21 +466,25 @@ class TestAtomicSwapCoordinator:
         want_chain = "0x2222222222222222222222222222222222222222"
         want_token = "0xBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
 
-        deadline = w3.eth.get_block('latest').timestamp + 3600
+        deadline = w3.eth.get_block("latest").timestamp + 3600
 
         # Create order for 1000
         swap_contract.functions.create_swap_order(
             order_id,
-            offer_chain, offer_token, 1000,
-            want_chain, want_token, 2000,
-            1800, deadline, 50,
-            "0x0000000000000000000000000000000000000000"
-        ).transact({'from': owner})
+            offer_chain,
+            offer_token,
+            1000,
+            want_chain,
+            want_token,
+            2000,
+            1800,
+            deadline,
+            50,
+            "0x0000000000000000000000000000000000000000",
+        ).transact({"from": owner})
 
         # Take partial (500)
-        swap_contract.functions.take_swap_order(
-            order_id, 500
-        ).transact({'from': taker})
+        swap_contract.functions.take_swap_order(order_id, 500).transact({"from": taker})
 
         order = swap_contract.functions.get_order(order_id).call()
         assert order[13] == 500  # filled_offer_amount
@@ -430,19 +503,25 @@ class TestAtomicSwapCoordinator:
         want_chain = "0x2222222222222222222222222222222222222222"
         want_token = "0xBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
 
-        deadline = w3.eth.get_block('latest').timestamp + 3600
+        deadline = w3.eth.get_block("latest").timestamp + 3600
 
         swap_contract.functions.create_swap_order(
             order_id,
-            offer_chain, offer_token, 1000,
-            want_chain, want_token, 2000,
-            1800, deadline, 50,
-            "0x0000000000000000000000000000000000000000"
-        ).transact({'from': owner})
+            offer_chain,
+            offer_token,
+            1000,
+            want_chain,
+            want_token,
+            2000,
+            1800,
+            deadline,
+            50,
+            "0x0000000000000000000000000000000000000000",
+        ).transact({"from": owner})
 
-        assert swap_contract.functions.is_order_fillable(order_id).call() == True
+        assert swap_contract.functions.is_order_fillable(order_id).call() is True
 
         # Cancel
-        swap_contract.functions.cancel_order(order_id).transact({'from': owner})
+        swap_contract.functions.cancel_order(order_id).transact({"from": owner})
 
-        assert swap_contract.functions.is_order_fillable(order_id).call() == False
+        assert swap_contract.functions.is_order_fillable(order_id).call() is False

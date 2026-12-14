@@ -6,14 +6,15 @@ Monitors contract events in real-time or from a specific block.
 Useful for debugging and auditing transaction activity.
 """
 
+import json
 import os
 import sys
-import json
 import time
-from pathlib import Path
 from datetime import datetime
-from web3 import Web3
+from pathlib import Path
+
 from dotenv import load_dotenv
+from web3 import Web3
 
 load_dotenv()
 
@@ -58,26 +59,25 @@ class EventMonitor:
             abi = json.load(f)
 
         self.contract = self.w3.eth.contract(
-            address=deployment['contract_address'],
-            abi=abi
+            address=deployment["contract_address"], abi=abi
         )
 
-        self.deployment_block = deployment['block_number']
+        self.deployment_block = deployment["block_number"]
 
         return True
 
     def format_event(self, event):
         """Format event for display"""
         timestamp = datetime.fromtimestamp(
-            self.w3.eth.get_block(event['blockNumber']).timestamp
-        ).strftime('%Y-%m-%d %H:%M:%S')
+            self.w3.eth.get_block(event["blockNumber"]).timestamp
+        ).strftime("%Y-%m-%d %H:%M:%S")
 
         return {
-            "event": event['event'],
-            "block": event['blockNumber'],
-            "tx_hash": event['transactionHash'].hex(),
+            "event": event["event"],
+            "block": event["blockNumber"],
+            "tx_hash": event["transactionHash"].hex(),
             "timestamp": timestamp,
-            "args": dict(event['args'])
+            "args": dict(event["args"]),
         }
 
     def get_historical_events(self, from_block: int = None, to_block: int = None):
@@ -85,7 +85,7 @@ class EventMonitor:
         if from_block is None:
             from_block = self.deployment_block
         if to_block is None:
-            to_block = 'latest'
+            to_block = "latest"
 
         events = []
 
@@ -94,7 +94,7 @@ class EventMonitor:
             buffered = self.contract.events.TransactionBuffered.get_logs(
                 fromBlock=from_block, toBlock=to_block
             )
-            events.extend([('TransactionBuffered', e) for e in buffered])
+            events.extend([("TransactionBuffered", e) for e in buffered])
         except Exception:
             pass
 
@@ -102,7 +102,7 @@ class EventMonitor:
             ready = self.contract.events.TransactionReady.get_logs(
                 fromBlock=from_block, toBlock=to_block
             )
-            events.extend([('TransactionReady', e) for e in ready])
+            events.extend([("TransactionReady", e) for e in ready])
         except Exception:
             pass
 
@@ -110,7 +110,7 @@ class EventMonitor:
             failed = self.contract.events.TransactionFailed.get_logs(
                 fromBlock=from_block, toBlock=to_block
             )
-            events.extend([('TransactionFailed', e) for e in failed])
+            events.extend([("TransactionFailed", e) for e in failed])
         except Exception:
             pass
 
@@ -119,7 +119,7 @@ class EventMonitor:
             granted = self.contract.events.RoleGranted.get_logs(
                 fromBlock=from_block, toBlock=to_block
             )
-            events.extend([('RoleGranted', e) for e in granted])
+            events.extend([("RoleGranted", e) for e in granted])
         except Exception:
             pass
 
@@ -127,7 +127,7 @@ class EventMonitor:
             revoked = self.contract.events.RoleRevoked.get_logs(
                 fromBlock=from_block, toBlock=to_block
             )
-            events.extend([('RoleRevoked', e) for e in revoked])
+            events.extend([("RoleRevoked", e) for e in revoked])
         except Exception:
             pass
 
@@ -136,7 +136,7 @@ class EventMonitor:
             paused = self.contract.events.EmergencyPause.get_logs(
                 fromBlock=from_block, toBlock=to_block
             )
-            events.extend([('EmergencyPause', e) for e in paused])
+            events.extend([("EmergencyPause", e) for e in paused])
         except Exception:
             pass
 
@@ -144,24 +144,24 @@ class EventMonitor:
             unpaused = self.contract.events.EmergencyUnpause.get_logs(
                 fromBlock=from_block, toBlock=to_block
             )
-            events.extend([('EmergencyUnpause', e) for e in unpaused])
+            events.extend([("EmergencyUnpause", e) for e in unpaused])
         except Exception:
             pass
 
         # Sort by block number
-        events.sort(key=lambda x: x[1]['blockNumber'])
+        events.sort(key=lambda x: x[1]["blockNumber"])
 
         return events
 
     def print_event(self, event_name: str, event):
         """Print a single event"""
-        block = event['blockNumber']
-        tx_hash = event['transactionHash'].hex()[:16] + "..."
+        block = event["blockNumber"]
+        tx_hash = event["transactionHash"].hex()[:16] + "..."
 
         # Color coding for different event types
-        if event_name in ['TransactionFailed', 'EmergencyPause']:
+        if event_name in ["TransactionFailed", "EmergencyPause"]:
             prefix = "[!]"
-        elif event_name in ['TransactionReady']:
+        elif event_name in ["TransactionReady"]:
             prefix = "[+]"
         else:
             prefix = "[*]"
@@ -170,23 +170,23 @@ class EventMonitor:
         print(f"    TX: {tx_hash}")
 
         # Print event-specific details
-        args = event['args']
-        if event_name == 'TransactionBuffered':
+        args = event["args"]
+        if event_name == "TransactionBuffered":
             print(f"    tx_id: {args['tx_id'].hex()[:16]}...")
             print(f"    origin: {args['origin_rollup']}")
             print(f"    target: {args['target_rollup']}")
-        elif event_name == 'TransactionReady':
+        elif event_name == "TransactionReady":
             print(f"    tx_id: {args['tx_id'].hex()[:16]}...")
-        elif event_name == 'TransactionFailed':
+        elif event_name == "TransactionFailed":
             print(f"    tx_id: {args['tx_id'].hex()[:16]}...")
             print(f"    reason: {args['reason']}")
-        elif event_name == 'RoleGranted':
+        elif event_name == "RoleGranted":
             print(f"    role: {args['role'].hex()[:16]}...")
             print(f"    account: {args['account']}")
-        elif event_name == 'RoleRevoked':
+        elif event_name == "RoleRevoked":
             print(f"    role: {args['role'].hex()[:16]}...")
             print(f"    account: {args['account']}")
-        elif event_name in ['EmergencyPause', 'EmergencyUnpause']:
+        elif event_name in ["EmergencyPause", "EmergencyUnpause"]:
             print(f"    caller: {args['caller']}")
 
         print()
@@ -205,8 +205,7 @@ class EventMonitor:
 
                 if current_block > last_block:
                     events = self.get_historical_events(
-                        from_block=last_block + 1,
-                        to_block=current_block
+                        from_block=last_block + 1, to_block=current_block
                     )
 
                     for event_name, event in events:
@@ -229,9 +228,13 @@ def main():
     import argparse
 
     parser = argparse.ArgumentParser(description="Monitor Tesseract contract events")
-    parser.add_argument("network", nargs="?", default="local", help="Network to monitor")
+    parser.add_argument(
+        "network", nargs="?", default="local", help="Network to monitor"
+    )
     parser.add_argument("--from-block", type=int, help="Start from specific block")
-    parser.add_argument("--watch", "-w", action="store_true", help="Watch for new events")
+    parser.add_argument(
+        "--watch", "-w", action="store_true", help="Watch for new events"
+    )
     parser.add_argument("--json", action="store_true", help="Output as JSON")
 
     args = parser.parse_args()
@@ -259,12 +262,17 @@ def main():
         if args.json:
             output = []
             for event_name, event in events:
-                output.append({
-                    "event": event_name,
-                    "block": event['blockNumber'],
-                    "tx_hash": event['transactionHash'].hex(),
-                    "args": {k: v.hex() if isinstance(v, bytes) else v for k, v in event['args'].items()}
-                })
+                output.append(
+                    {
+                        "event": event_name,
+                        "block": event["blockNumber"],
+                        "tx_hash": event["transactionHash"].hex(),
+                        "args": {
+                            k: v.hex() if isinstance(v, bytes) else v
+                            for k, v in event["args"].items()
+                        },
+                    }
+                )
             print(json.dumps(output, indent=2))
         else:
             if not events:

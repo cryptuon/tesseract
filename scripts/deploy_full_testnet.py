@@ -39,13 +39,17 @@ NETWORKS = {
         "name": "Ethereum Sepolia",
     },
     "polygon_amoy": {
-        "rpc_url": os.getenv("POLYGON_AMOY_RPC_URL", "https://rpc-amoy.polygon.technology"),
+        "rpc_url": os.getenv(
+            "POLYGON_AMOY_RPC_URL", "https://rpc-amoy.polygon.technology"
+        ),
         "chain_id": 80002,
         "explorer": "https://amoy.polygonscan.com",
         "name": "Polygon Amoy",
     },
     "arbitrum_sepolia": {
-        "rpc_url": os.getenv("ARBITRUM_SEPOLIA_RPC_URL", "https://sepolia-rollup.arbitrum.io/rpc"),
+        "rpc_url": os.getenv(
+            "ARBITRUM_SEPOLIA_RPC_URL", "https://sepolia-rollup.arbitrum.io/rpc"
+        ),
         "chain_id": 421614,
         "explorer": "https://sepolia.arbiscan.io",
         "name": "Arbitrum Sepolia",
@@ -111,17 +115,18 @@ class Deployer:
 
         compiled = self.compiled[name]
         contract = self.w3.eth.contract(
-            abi=compiled["abi"],
-            bytecode=compiled["bytecode"]
+            abi=compiled["abi"], bytecode=compiled["bytecode"]
         )
 
-        tx = contract.constructor(*args).build_transaction({
-            "from": self.deployer,
-            "nonce": self.nonce,
-            "gas": 6_000_000,
-            "gasPrice": self.w3.eth.gas_price,
-            "chainId": self.config["chain_id"],
-        })
+        tx = contract.constructor(*args).build_transaction(
+            {
+                "from": self.deployer,
+                "nonce": self.nonce,
+                "gas": 6_000_000,
+                "gasPrice": self.w3.eth.gas_price,
+                "chainId": self.config["chain_id"],
+            }
+        )
         self.nonce += 1
 
         signed_tx = self.w3.eth.account.sign_transaction(tx, self.private_key)
@@ -144,18 +149,19 @@ class Deployer:
     def call(self, name: str, function: str, *args):
         """Call a contract function."""
         contract = self.w3.eth.contract(
-            address=self.deployed[name]["address"],
-            abi=self.deployed[name]["abi"]
+            address=self.deployed[name]["address"], abi=self.deployed[name]["abi"]
         )
 
         func = getattr(contract.functions, function)
-        tx = func(*args).build_transaction({
-            "from": self.deployer,
-            "nonce": self.nonce,
-            "gas": 200_000,
-            "gasPrice": self.w3.eth.gas_price,
-            "chainId": self.config["chain_id"],
-        })
+        tx = func(*args).build_transaction(
+            {
+                "from": self.deployer,
+                "nonce": self.nonce,
+                "gas": 200_000,
+                "gasPrice": self.w3.eth.gas_price,
+                "chainId": self.config["chain_id"],
+            }
+        )
         self.nonce += 1
 
         signed_tx = self.w3.eth.account.sign_transaction(tx, self.private_key)
@@ -169,9 +175,7 @@ class Deployer:
 
     def get_balance(self) -> float:
         """Get deployer balance in ETH."""
-        return self.w3.from_wei(
-            self.w3.eth.get_balance(self.deployer), "ether"
-        )
+        return self.w3.from_wei(self.w3.eth.get_balance(self.deployer), "ether")
 
     def save_deployment(self):
         """Save deployment info."""
@@ -264,7 +268,7 @@ def main():
     fee_collector = deployer.deploy("FeeCollector", staking, registry, treasury_wallet)
 
     # 5. Governor
-    governor = deployer.deploy("TesseractGovernor", token)
+    deployer.deploy("TesseractGovernor", token)
 
     # ==================== DEPLOY CORE CONTRACTS ====================
     print(f"\n{'='*70}")
@@ -319,7 +323,7 @@ def main():
     print("\n    Configuration complete!")
 
     # ==================== SAVE & SUMMARY ====================
-    deployment = deployer.save_deployment()
+    deployer.save_deployment()
 
     print(f"\n{'='*70}")
     print("DEPLOYMENT COMPLETE!")
@@ -340,7 +344,8 @@ def main():
     print(f"\n{'='*70}")
     print("NEXT STEPS")
     print(f"{'='*70}")
-    print("""
+    print(
+        f"""
 1. Verify contracts on block explorer:
    python scripts/verify_on_explorer.py {network} TesseractBuffer
    python scripts/verify_on_explorer.py {network} AtomicSwapCoordinator
@@ -358,7 +363,8 @@ def main():
 6. Execute test swaps
 
 7. After testing, transfer ownership to governance
-""".format(network=network))
+"""
+    )
 
     remaining_balance = deployer.get_balance()
     print(f"\nRemaining balance: {remaining_balance:.4f} ETH")

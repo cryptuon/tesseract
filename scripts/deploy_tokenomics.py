@@ -34,12 +34,16 @@ NETWORKS = {
         "explorer": "https://sepolia.etherscan.io",
     },
     "polygon_amoy": {
-        "rpc_url": os.getenv("POLYGON_AMOY_RPC_URL", "https://rpc-amoy.polygon.technology"),
+        "rpc_url": os.getenv(
+            "POLYGON_AMOY_RPC_URL", "https://rpc-amoy.polygon.technology"
+        ),
         "chain_id": 80002,
         "explorer": "https://amoy.polygonscan.com",
     },
     "arbitrum_sepolia": {
-        "rpc_url": os.getenv("ARBITRUM_SEPOLIA_RPC_URL", "https://sepolia-rollup.arbitrum.io/rpc"),
+        "rpc_url": os.getenv(
+            "ARBITRUM_SEPOLIA_RPC_URL", "https://sepolia-rollup.arbitrum.io/rpc"
+        ),
         "chain_id": 421614,
         "explorer": "https://sepolia.arbiscan.io",
     },
@@ -73,19 +77,23 @@ def compile_contract(contract_path: str) -> dict:
     return vyper.compile_code(source, output_formats=["abi", "bytecode"])
 
 
-def deploy_contract(w3: Web3, compiled: dict, deployer: str, private_key: str, *args) -> str:
+def deploy_contract(
+    w3: Web3, compiled: dict, deployer: str, private_key: str, *args
+) -> str:
     """Deploy a compiled contract and return the address."""
     contract = w3.eth.contract(abi=compiled["abi"], bytecode=compiled["bytecode"])
 
     # Build transaction
     nonce = w3.eth.get_transaction_count(deployer)
-    tx = contract.constructor(*args).build_transaction({
-        "from": deployer,
-        "nonce": nonce,
-        "gas": 5_000_000,
-        "gasPrice": w3.eth.gas_price,
-        "chainId": w3.eth.chain_id,
-    })
+    tx = contract.constructor(*args).build_transaction(
+        {
+            "from": deployer,
+            "nonce": nonce,
+            "gas": 5_000_000,
+            "gasPrice": w3.eth.gas_price,
+            "chainId": w3.eth.chain_id,
+        }
+    )
 
     # Sign and send
     signed_tx = w3.eth.account.sign_transaction(tx, private_key)
@@ -144,7 +152,7 @@ def main():
     balance = w3.eth.get_balance(deployer)
 
     print(f"\n{'='*60}")
-    print(f"Tesseract Tokenomics Deployment")
+    print("Tesseract Tokenomics Deployment")
     print(f"{'='*60}")
     print(f"Network: {network}")
     print(f"Chain ID: {config['chain_id']}")
@@ -176,8 +184,12 @@ def main():
     # Deploy TesseractToken
     print("\n[2/6] Deploying TesseractToken (TESS)...")
     token_address = deploy_contract(
-        w3, compiled["TesseractToken"], deployer, private_key,
-        community_wallet, treasury_wallet
+        w3,
+        compiled["TesseractToken"],
+        deployer,
+        private_key,
+        community_wallet,
+        treasury_wallet,
     )
     print(f"  TesseractToken deployed at: {token_address}")
     deployment["contracts"]["TesseractToken"] = token_address
@@ -185,8 +197,7 @@ def main():
     # Deploy TesseractStaking
     print("\n[3/6] Deploying TesseractStaking...")
     staking_address = deploy_contract(
-        w3, compiled["TesseractStaking"], deployer, private_key,
-        token_address
+        w3, compiled["TesseractStaking"], deployer, private_key, token_address
     )
     print(f"  TesseractStaking deployed at: {staking_address}")
     deployment["contracts"]["TesseractStaking"] = staking_address
@@ -194,8 +205,7 @@ def main():
     # Deploy RelayerRegistry
     print("\n[4/6] Deploying RelayerRegistry...")
     registry_address = deploy_contract(
-        w3, compiled["RelayerRegistry"], deployer, private_key,
-        token_address
+        w3, compiled["RelayerRegistry"], deployer, private_key, token_address
     )
     print(f"  RelayerRegistry deployed at: {registry_address}")
     deployment["contracts"]["RelayerRegistry"] = registry_address
@@ -203,8 +213,13 @@ def main():
     # Deploy FeeCollector
     print("\n[5/6] Deploying FeeCollector...")
     fee_collector_address = deploy_contract(
-        w3, compiled["FeeCollector"], deployer, private_key,
-        staking_address, registry_address, treasury_wallet
+        w3,
+        compiled["FeeCollector"],
+        deployer,
+        private_key,
+        staking_address,
+        registry_address,
+        treasury_wallet,
     )
     print(f"  FeeCollector deployed at: {fee_collector_address}")
     deployment["contracts"]["FeeCollector"] = fee_collector_address
@@ -212,8 +227,7 @@ def main():
     # Deploy TesseractGovernor
     print("\n[6/6] Deploying TesseractGovernor...")
     governor_address = deploy_contract(
-        w3, compiled["TesseractGovernor"], deployer, private_key,
-        token_address
+        w3, compiled["TesseractGovernor"], deployer, private_key, token_address
     )
     print(f"  TesseractGovernor deployed at: {governor_address}")
     deployment["contracts"]["TesseractGovernor"] = governor_address
@@ -222,30 +236,38 @@ def main():
     print("\n[*] Configuring contract connections...")
 
     # Set fee distributor on staking contract
-    staking = w3.eth.contract(address=staking_address, abi=compiled["TesseractStaking"]["abi"])
+    staking = w3.eth.contract(
+        address=staking_address, abi=compiled["TesseractStaking"]["abi"]
+    )
     nonce = w3.eth.get_transaction_count(deployer)
-    tx = staking.functions.set_fee_distributor(fee_collector_address).build_transaction({
-        "from": deployer,
-        "nonce": nonce,
-        "gas": 100_000,
-        "gasPrice": w3.eth.gas_price,
-        "chainId": w3.eth.chain_id,
-    })
+    tx = staking.functions.set_fee_distributor(fee_collector_address).build_transaction(
+        {
+            "from": deployer,
+            "nonce": nonce,
+            "gas": 100_000,
+            "gasPrice": w3.eth.gas_price,
+            "chainId": w3.eth.chain_id,
+        }
+    )
     signed_tx = w3.eth.account.sign_transaction(tx, private_key)
     tx_hash = w3.eth.send_raw_transaction(signed_tx.raw_transaction)
     w3.eth.wait_for_transaction_receipt(tx_hash)
     print("  Staking fee distributor set")
 
     # Set fee collector on registry
-    registry = w3.eth.contract(address=registry_address, abi=compiled["RelayerRegistry"]["abi"])
+    registry = w3.eth.contract(
+        address=registry_address, abi=compiled["RelayerRegistry"]["abi"]
+    )
     nonce = w3.eth.get_transaction_count(deployer)
-    tx = registry.functions.set_fee_collector(fee_collector_address).build_transaction({
-        "from": deployer,
-        "nonce": nonce,
-        "gas": 100_000,
-        "gasPrice": w3.eth.gas_price,
-        "chainId": w3.eth.chain_id,
-    })
+    tx = registry.functions.set_fee_collector(fee_collector_address).build_transaction(
+        {
+            "from": deployer,
+            "nonce": nonce,
+            "gas": 100_000,
+            "gasPrice": w3.eth.gas_price,
+            "chainId": w3.eth.chain_id,
+        }
+    )
     signed_tx = w3.eth.account.sign_transaction(tx, private_key)
     tx_hash = w3.eth.send_raw_transaction(signed_tx.raw_transaction)
     w3.eth.wait_for_transaction_receipt(tx_hash)
@@ -262,7 +284,7 @@ def main():
         print(f"  {name}: {address}")
 
     if config["explorer"]:
-        print(f"\nView on explorer:")
+        print("\nView on explorer:")
         for name, address in deployment["contracts"].items():
             print(f"  {name}: {config['explorer']}/address/{address}")
 

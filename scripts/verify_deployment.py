@@ -5,12 +5,13 @@ Tesseract Post-Deployment Verification Script
 Verifies that a deployed contract is functioning correctly.
 """
 
+import json
 import os
 import sys
-import json
 from pathlib import Path
-from web3 import Web3
+
 from dotenv import load_dotenv
+from web3 import Web3
 
 load_dotenv()
 
@@ -155,7 +156,7 @@ def verify_read_functions(contract):
         print(f"  transaction_count(): {count}")
 
         # Test get_transaction_state for non-existent tx
-        empty_state = contract.functions.get_transaction_state(b'\x01' * 32).call()
+        empty_state = contract.functions.get_transaction_state(b"\x01" * 32).call()
         print(f"  get_transaction_state(): {empty_state} (EMPTY)")
 
         print("[OK] All read functions working")
@@ -224,18 +225,15 @@ def main():
     print()
 
     # Get contract instance
-    contract = w3.eth.contract(
-        address=deployment['contract_address'],
-        abi=abi
-    )
+    contract = w3.eth.contract(address=deployment["contract_address"], abi=abi)
 
     # Run verifications
     results = {
-        "code_exists": verify_contract_exists(w3, deployment['contract_address']),
-        "owner": verify_owner(contract, deployment.get('deployer')),
+        "code_exists": verify_contract_exists(w3, deployment["contract_address"]),
+        "owner": verify_owner(contract, deployment.get("deployer")),
         "initial_state": verify_initial_state(contract),
         "read_functions": verify_read_functions(contract),
-        "events": verify_events(w3, contract, deployment['block_number']),
+        "events": verify_events(w3, contract, deployment["block_number"]),
     }
 
     # Summary
@@ -255,11 +253,11 @@ def main():
         print()
         print("Contract is ready for use.")
         print(f"Address: {deployment['contract_address']}")
-        if deployment.get('network') != 'local':
+        if deployment.get("network") != "local":
             config_path = Path("config/networks.json")
             with open(config_path) as f:
                 networks = json.load(f)["networks"]
-            explorer = networks.get(network, {}).get('explorer_url')
+            explorer = networks.get(network, {}).get("explorer_url")
             if explorer:
                 print(f"Explorer: {explorer}/address/{deployment['contract_address']}")
     else:

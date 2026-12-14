@@ -153,11 +153,15 @@ def submit_verification(
     """Submit contract for verification."""
     config = EXPLORER_APIS.get(network)
     if not config:
-        raise ValueError(f"Unsupported network: {network}. Supported: {list(EXPLORER_APIS.keys())}")
+        raise ValueError(
+            f"Unsupported network: {network}. Supported: {list(EXPLORER_APIS.keys())}"
+        )
 
     api_key = os.getenv(config["api_key_env"])
     if not api_key:
-        raise ValueError(f"Missing API key. Set {config['api_key_env']} environment variable.")
+        raise ValueError(
+            f"Missing API key. Set {config['api_key_env']} environment variable."
+        )
 
     print(f"[*] Submitting verification to {config['name']}...")
     print(f"    Contract: {contract_address}")
@@ -185,11 +189,11 @@ def submit_verification(
         response.raise_for_status()
         result = response.json()
     except requests.RequestException as e:
-        raise RuntimeError(f"API request failed: {e}")
+        raise RuntimeError(f"API request failed: {e}") from e
 
     if result.get("status") == "1":
         guid = result.get("result")
-        print(f"[+] Verification submitted successfully!")
+        print("[+] Verification submitted successfully!")
         print(f"    GUID: {guid}")
         return guid
     else:
@@ -197,11 +201,13 @@ def submit_verification(
 
         # Handle common error cases
         if "already verified" in error_msg.lower():
-            print(f"[*] Contract is already verified!")
+            print("[*] Contract is already verified!")
             return None
         elif "unable to locate" in error_msg.lower():
-            print(f"[!] Contract not found. It may take a few minutes for the contract to be indexed.")
-            print(f"    Please try again later.")
+            print(
+                "[!] Contract not found. It may take a few minutes for the contract to be indexed."
+            )
+            print("    Please try again later.")
             return None
         else:
             raise RuntimeError(f"Verification failed: {error_msg}")
@@ -212,7 +218,7 @@ def check_verification_status(network: str, guid: str, max_attempts: int = 10) -
     config = EXPLORER_APIS.get(network)
     api_key = os.getenv(config["api_key_env"])
 
-    print(f"\n[*] Checking verification status...")
+    print("\n[*] Checking verification status...")
 
     for attempt in range(1, max_attempts + 1):
         time.sleep(5)  # Wait between checks
@@ -237,7 +243,7 @@ def check_verification_status(network: str, guid: str, max_attempts: int = 10) -
         status = result.get("result", "")
 
         if result.get("status") == "1":
-            print(f"[+] Verification successful!")
+            print("[+] Verification successful!")
             return True
         elif "pending" in status.lower():
             print(f"    Attempt {attempt}/{max_attempts}: Pending...")
@@ -262,12 +268,12 @@ def verify_contract(network: str, contract_name: str = "TesseractBuffer"):
         deployment = load_deployment_info(network)
     except FileNotFoundError as e:
         print(f"[-] {e}")
-        print(f"    Make sure you have deployed the contract first.")
+        print("    Make sure you have deployed the contract first.")
         return False
 
     contract_address = deployment.get("contract_address") or deployment.get("address")
     if not contract_address:
-        print(f"[-] No contract address found in deployment file")
+        print("[-] No contract address found in deployment file")
         return False
 
     # Load source code
@@ -302,7 +308,7 @@ def verify_contract(network: str, contract_name: str = "TesseractBuffer"):
 
     if success:
         config = EXPLORER_APIS.get(network)
-        print(f"\n[+] View verified contract:")
+        print("\n[+] View verified contract:")
         print(f"    {config['explorer_url']}/address/{contract_address}#code")
 
     return success

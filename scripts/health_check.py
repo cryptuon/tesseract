@@ -10,13 +10,14 @@ Monitors contract health status including:
 - Transaction metrics
 """
 
+import json
 import os
 import sys
-import json
 import time
 from pathlib import Path
-from web3 import Web3
+
 from dotenv import load_dotenv
+from web3 import Web3
 
 load_dotenv()
 
@@ -45,9 +46,11 @@ class HealthChecker:
             rpc_url = self.config["rpc_url"]
         else:
             api_key = os.getenv("ALCHEMY_API_KEY", "")
-            rpc_url = self.config["rpc_url_template"].replace("{ALCHEMY_API_KEY}", api_key)
+            rpc_url = self.config["rpc_url_template"].replace(
+                "{ALCHEMY_API_KEY}", api_key
+            )
 
-        self.w3 = Web3(Web3.HTTPProvider(rpc_url, request_kwargs={'timeout': 10}))
+        self.w3 = Web3(Web3.HTTPProvider(rpc_url, request_kwargs={"timeout": 10}))
         return self.w3.is_connected()
 
     def load_contract(self):
@@ -65,31 +68,30 @@ class HealthChecker:
             abi = json.load(f)
 
         self.contract = self.w3.eth.contract(
-            address=deployment['contract_address'],
-            abi=abi
+            address=deployment["contract_address"], abi=abi
         )
         return True
 
     def check_connectivity(self):
         """Check node connectivity"""
-        result = {
-            "check": "connectivity",
-            "status": "unknown",
-            "details": {}
-        }
+        result = {"check": "connectivity", "status": "unknown", "details": {}}
 
         try:
             if self.w3.is_connected():
                 chain_id = self.w3.eth.chain_id
                 block_number = self.w3.eth.block_number
-                block = self.w3.eth.get_block('latest')
+                block = self.w3.eth.get_block("latest")
 
                 result["status"] = "healthy"
                 result["details"] = {
                     "chain_id": chain_id,
                     "block_number": block_number,
                     "block_timestamp": block.timestamp,
-                    "peer_count": self.w3.net.peer_count if hasattr(self.w3.net, 'peer_count') else "N/A"
+                    "peer_count": (
+                        self.w3.net.peer_count
+                        if hasattr(self.w3.net, "peer_count")
+                        else "N/A"
+                    ),
                 }
             else:
                 result["status"] = "unhealthy"
@@ -102,11 +104,7 @@ class HealthChecker:
 
     def check_contract_state(self):
         """Check contract operational state"""
-        result = {
-            "check": "contract_state",
-            "status": "unknown",
-            "details": {}
-        }
+        result = {"check": "contract_state", "status": "unknown", "details": {}}
 
         try:
             paused = self.contract.functions.paused().call()
@@ -118,7 +116,7 @@ class HealthChecker:
                 "paused": paused,
                 "circuit_breaker_active": cb_active,
                 "owner": owner,
-                "emergency_admin": emergency_admin
+                "emergency_admin": emergency_admin,
             }
 
             if paused:
@@ -138,11 +136,7 @@ class HealthChecker:
 
     def check_transaction_metrics(self):
         """Check transaction metrics"""
-        result = {
-            "check": "transaction_metrics",
-            "status": "unknown",
-            "details": {}
-        }
+        result = {"check": "transaction_metrics", "status": "unknown", "details": {}}
 
         try:
             tx_count = self.contract.functions.transaction_count().call()
@@ -155,7 +149,7 @@ class HealthChecker:
                 "total_transactions": tx_count,
                 "failure_count": failure_count,
                 "failure_ratio": round(failure_ratio, 4),
-                "circuit_breaker_threshold": cb_threshold
+                "circuit_breaker_threshold": cb_threshold,
             }
 
             if failure_ratio > 0.1:  # More than 10% failure
@@ -172,11 +166,7 @@ class HealthChecker:
 
     def check_configuration(self):
         """Check contract configuration"""
-        result = {
-            "check": "configuration",
-            "status": "unknown",
-            "details": {}
-        }
+        result = {"check": "configuration", "status": "unknown", "details": {}}
 
         try:
             coordination_window = self.contract.functions.coordination_window().call()
@@ -186,7 +176,7 @@ class HealthChecker:
             result["details"] = {
                 "coordination_window": coordination_window,
                 "max_payload_size": max_payload_size,
-                "circuit_breaker_threshold": cb_threshold
+                "circuit_breaker_threshold": cb_threshold,
             }
             result["status"] = "healthy"
 
@@ -240,7 +230,11 @@ def main():
             "network": network,
             "timestamp": int(time.time()),
             "checks": checks,
-            "overall_status": "healthy" if all(c["status"] == "healthy" for c in checks) else "degraded"
+            "overall_status": (
+                "healthy"
+                if all(c["status"] == "healthy" for c in checks)
+                else "degraded"
+            ),
         }
         print(json.dumps(output, indent=2))
     else:

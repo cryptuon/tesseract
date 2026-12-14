@@ -9,6 +9,7 @@ and testnet faucets are accessible. Useful before multi-chain deployments.
 import json
 import sys
 from pathlib import Path
+
 from web3 import Web3
 
 CONFIG_PATH = Path(__file__).parent.parent / "config" / "networks.json"
@@ -50,14 +51,14 @@ def validate_chain_ids_unique(networks: dict) -> list[str]:
     for key, net in networks.items():
         chain_id = net.get("chain_id")
         if chain_id in seen:
-            errors.append(
-                f"  {key} and {seen[chain_id]} share chain_id {chain_id}"
-            )
+            errors.append(f"  {key} and {seen[chain_id]} share chain_id {chain_id}")
         seen[chain_id] = key
     return errors
 
 
-def validate_rpc_connectivity(networks: dict, timeout: int = 5) -> tuple[list[str], list[str]]:
+def validate_rpc_connectivity(
+    networks: dict, timeout: int = 5
+) -> tuple[list[str], list[str]]:
     """Try connecting to each network's RPC endpoint."""
     reachable = []
     unreachable = []
@@ -79,7 +80,9 @@ def validate_rpc_connectivity(networks: dict, timeout: int = 5) -> tuple[list[st
                     )
                 else:
                     block = w3.eth.block_number
-                    reachable.append(f"  {key}: OK (chain {actual_chain}, block {block:,})")
+                    reachable.append(
+                        f"  {key}: OK (chain {actual_chain}, block {block:,})"
+                    )
             else:
                 unreachable.append(f"  {key}: connected but not responding")
         except Exception as e:
@@ -90,7 +93,13 @@ def validate_rpc_connectivity(networks: dict, timeout: int = 5) -> tuple[list[st
 
 def validate_required_fields(networks: dict) -> list[str]:
     """Ensure every network has required fields."""
-    required = {"name", "chain_id", "native_currency", "is_testnet", "requires_private_key"}
+    required = {
+        "name",
+        "chain_id",
+        "native_currency",
+        "is_testnet",
+        "requires_private_key",
+    }
     errors = []
     for key, net in networks.items():
         missing = required - set(net.keys())

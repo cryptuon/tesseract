@@ -11,12 +11,13 @@ Emergency controls for the TesseractBuffer contract.
 IMPORTANT: These are emergency procedures. Use with caution.
 """
 
+import json
 import os
 import sys
-import json
 from pathlib import Path
-from web3 import Web3
+
 from dotenv import load_dotenv
+from web3 import Web3
 
 load_dotenv()
 
@@ -54,10 +55,7 @@ def load_contract(network: str):
     with open(abi_file) as f:
         abi = json.load(f)
 
-    contract = w3.eth.contract(
-        address=deployment['contract_address'],
-        abi=abi
-    )
+    contract = w3.eth.contract(address=deployment["contract_address"], abi=abi)
 
     return w3, contract
 
@@ -78,16 +76,18 @@ def send_transaction(w3, contract, func, account_address, account, gas_limit=100
     """Send a transaction"""
     if account:
         nonce = w3.eth.get_transaction_count(account_address)
-        tx = func.build_transaction({
-            'from': account_address,
-            'nonce': nonce,
-            'gas': gas_limit,
-            'gasPrice': w3.eth.gas_price
-        })
+        tx = func.build_transaction(
+            {
+                "from": account_address,
+                "nonce": nonce,
+                "gas": gas_limit,
+                "gasPrice": w3.eth.gas_price,
+            }
+        )
         signed = account.sign_transaction(tx)
         tx_hash = w3.eth.send_raw_transaction(signed.raw_transaction)
     else:
-        tx_hash = func.transact({'from': account_address})
+        tx_hash = func.transact({"from": account_address})
 
     receipt = w3.eth.wait_for_transaction_receipt(tx_hash)
     return receipt
@@ -150,12 +150,10 @@ def pause(network: str, confirm: bool = False):
 
     print("Pausing contract...")
     receipt = send_transaction(
-        w3, contract,
-        contract.functions.emergency_pause(),
-        account_address, account
+        w3, contract, contract.functions.emergency_pause(), account_address, account
     )
 
-    print(f"[OK] Contract PAUSED")
+    print("[OK] Contract PAUSED")
     print(f"     TX: {receipt.transactionHash.hex()}")
     print(f"     Gas: {receipt.gasUsed:,}")
 
@@ -187,12 +185,10 @@ def unpause(network: str, confirm: bool = False):
 
     print("Unpausing contract...")
     receipt = send_transaction(
-        w3, contract,
-        contract.functions.emergency_unpause(),
-        account_address, account
+        w3, contract, contract.functions.emergency_unpause(), account_address, account
     )
 
-    print(f"[OK] Contract UNPAUSED")
+    print("[OK] Contract UNPAUSED")
     print(f"     TX: {receipt.transactionHash.hex()}")
     print(f"     Gas: {receipt.gasUsed:,}")
 
@@ -201,7 +197,9 @@ def reset_circuit_breaker(network: str, confirm: bool = False):
     """Reset the circuit breaker"""
     if not confirm:
         print("[!] RESET CIRCUIT BREAKER")
-        print("    This clears the failure counter and deactivates the circuit breaker.")
+        print(
+            "    This clears the failure counter and deactivates the circuit breaker."
+        )
         print("    Note: There is a 1-hour cooldown between resets.")
         print()
         print("    To confirm, run:")
@@ -220,11 +218,13 @@ def reset_circuit_breaker(network: str, confirm: bool = False):
     print("Resetting circuit breaker...")
     try:
         receipt = send_transaction(
-            w3, contract,
+            w3,
+            contract,
             contract.functions.reset_circuit_breaker(),
-            account_address, account
+            account_address,
+            account,
         )
-        print(f"[OK] Circuit breaker RESET")
+        print("[OK] Circuit breaker RESET")
         print(f"     TX: {receipt.transactionHash.hex()}")
         print(f"     Gas: {receipt.gasUsed:,}")
     except Exception as e:
@@ -244,7 +244,9 @@ def transfer_ownership(network: str, new_owner: str, confirm: bool = False):
         print("    The new owner will have full control of the contract.")
         print()
         print("    To confirm, run:")
-        print(f"    python scripts/emergency.py {network} transfer {new_owner} --confirm")
+        print(
+            f"    python scripts/emergency.py {network} transfer {new_owner} --confirm"
+        )
         return
 
     if not Web3.is_address(new_owner):
@@ -264,12 +266,14 @@ def transfer_ownership(network: str, new_owner: str, confirm: bool = False):
 
     print(f"Transferring ownership to: {new_owner}")
     receipt = send_transaction(
-        w3, contract,
+        w3,
+        contract,
         contract.functions.transfer_ownership(new_owner),
-        account_address, account
+        account_address,
+        account,
     )
 
-    print(f"[OK] Ownership TRANSFERRED")
+    print("[OK] Ownership TRANSFERRED")
     print(f"     New owner: {new_owner}")
     print(f"     TX: {receipt.transactionHash.hex()}")
     print(f"     Gas: {receipt.gasUsed:,}")
@@ -284,7 +288,9 @@ def set_emergency_admin(network: str, new_admin: str, confirm: bool = False):
         print("    Emergency admin can PAUSE but cannot UNPAUSE the contract.")
         print()
         print("    To confirm, run:")
-        print(f"    python scripts/emergency.py {network} set-admin {new_admin} --confirm")
+        print(
+            f"    python scripts/emergency.py {network} set-admin {new_admin} --confirm"
+        )
         return
 
     if not Web3.is_address(new_admin):
@@ -304,12 +310,14 @@ def set_emergency_admin(network: str, new_admin: str, confirm: bool = False):
 
     print(f"Setting emergency admin to: {new_admin}")
     receipt = send_transaction(
-        w3, contract,
+        w3,
+        contract,
         contract.functions.set_emergency_admin(new_admin),
-        account_address, account
+        account_address,
+        account,
     )
 
-    print(f"[OK] Emergency admin SET")
+    print("[OK] Emergency admin SET")
     print(f"     New admin: {new_admin}")
     print(f"     TX: {receipt.transactionHash.hex()}")
     print(f"     Gas: {receipt.gasUsed:,}")
@@ -320,11 +328,20 @@ def main():
     import argparse
 
     parser = argparse.ArgumentParser(description="Tesseract emergency procedures")
-    parser.add_argument("network", help="Network (local, sepolia, amoy, arbitrum_sepolia, optimism_sepolia, base_sepolia)")
-    parser.add_argument("action", nargs="?", default="status",
-                        help="Action: status, pause, unpause, reset-cb, transfer, set-admin")
+    parser.add_argument(
+        "network",
+        help="Network (local, sepolia, amoy, arbitrum_sepolia, optimism_sepolia, base_sepolia)",
+    )
+    parser.add_argument(
+        "action",
+        nargs="?",
+        default="status",
+        help="Action: status, pause, unpause, reset-cb, transfer, set-admin",
+    )
     parser.add_argument("address", nargs="?", help="Address for transfer/set-admin")
-    parser.add_argument("--confirm", action="store_true", help="Confirm dangerous actions")
+    parser.add_argument(
+        "--confirm", action="store_true", help="Confirm dangerous actions"
+    )
 
     args = parser.parse_args()
 
@@ -360,7 +377,9 @@ def main():
 
         else:
             print(f"[ERROR] Unknown action: {args.action}")
-            print("        Valid actions: status, pause, unpause, reset-cb, transfer, set-admin")
+            print(
+                "        Valid actions: status, pause, unpause, reset-cb, transfer, set-admin"
+            )
             sys.exit(1)
 
     except Exception as e:

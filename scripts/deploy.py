@@ -4,9 +4,11 @@ Tesseract Deployment Script
 Deploys the TesseractBuffer contract with proper configuration
 """
 
-import os
 import json
-from ape import accounts, project, networks
+import os
+
+from ape import accounts, networks, project
+
 
 def main():
     """Main deployment function."""
@@ -33,7 +35,7 @@ def main():
         print("⚙️  Compiling and deploying TesseractBuffer...")
         contract = deployer.deploy(project.TesseractBuffer)
 
-        print(f"✅ Contract deployed successfully!")
+        print("✅ Contract deployed successfully!")
         print(f"📍 Contract address: {contract.address}")
         print(f"🔗 Transaction hash: {contract.txn_hash}")
 
@@ -48,7 +50,7 @@ def main():
             "deployer": str(deployer.address),
             "transaction_hash": str(contract.txn_hash),
             "block_number": contract.receipt.block_number,
-            "deployment_timestamp": contract.receipt.timestamp
+            "deployment_timestamp": contract.receipt.timestamp,
         }
 
         # Create deployments directory if it doesn't exist
@@ -73,6 +75,7 @@ def main():
     except Exception as e:
         print(f"❌ Deployment failed: {e}")
         return None
+
 
 if __name__ == "__main__":
     main()

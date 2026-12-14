@@ -6,10 +6,11 @@ Validates environment configuration and tests network connectivity.
 Run this before deploying to ensure everything is configured correctly.
 """
 
+import json
 import os
 import sys
-import json
 from pathlib import Path
+
 from dotenv import load_dotenv
 
 # Load environment variables
@@ -103,7 +104,7 @@ def check_network_connectivity(network: str = "local"):
     print(f"Testing connection to {net_config['name']}...")
 
     try:
-        w3 = Web3(Web3.HTTPProvider(rpc_url, request_kwargs={'timeout': 10}))
+        w3 = Web3(Web3.HTTPProvider(rpc_url, request_kwargs={"timeout": 10}))
         if w3.is_connected():
             chain_id = w3.eth.chain_id
             block_number = w3.eth.block_number
@@ -159,7 +160,7 @@ def check_deployer_balance(network: str = "local"):
         return False
 
     balance = w3.eth.get_balance(deployer)
-    balance_eth = w3.from_wei(balance, 'ether')
+    balance_eth = w3.from_wei(balance, "ether")
 
     currency = net_config.get("native_currency", "ETH")
     print(f"Deployer: {deployer}")
@@ -176,14 +177,15 @@ def check_deployer_balance(network: str = "local"):
                 print(f"       - {faucet}")
         return False
 
-    print(f"[OK] Sufficient balance for deployment")
+    print("[OK] Sufficient balance for deployment")
     return True
 
 
 def check_contract_compilation():
     """Verify contract compiles successfully"""
-    from vyper import compile_code
     from pathlib import Path
+
+    from vyper import compile_code
 
     contract_path = Path("contracts/TesseractBuffer.vy")
     if not contract_path.exists():
@@ -196,12 +198,12 @@ def check_contract_compilation():
         with open(contract_path) as f:
             source_code = f.read()
 
-        compiled = compile_code(source_code, output_formats=['bytecode', 'abi'])
+        compiled = compile_code(source_code, output_formats=["bytecode", "abi"])
 
-        bytecode_size = len(compiled['bytecode'])
-        func_count = len([x for x in compiled['abi'] if x['type'] == 'function'])
+        bytecode_size = len(compiled["bytecode"])
+        func_count = len([x for x in compiled["abi"] if x["type"] == "function"])
 
-        print(f"[OK] Contract compiles successfully")
+        print("[OK] Contract compiles successfully")
         print(f"     Bytecode size: {bytecode_size:,} bytes")
         print(f"     Functions: {func_count}")
         return True

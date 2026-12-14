@@ -5,12 +5,13 @@ Deploys TesseractBuffer.vy to local or testnet environments
 """
 
 import json
-import time
-from web3 import Web3
-from vyper import compile_code
-from pathlib import Path
 import os
+import time
+from pathlib import Path
+
 from dotenv import load_dotenv
+from vyper import compile_code
+from web3 import Web3
 
 # Load environment variables
 load_dotenv()
@@ -29,14 +30,15 @@ def compile_contract():
     if not contract_path.exists():
         raise FileNotFoundError(f"Contract not found: {contract_path}")
 
-    with open(contract_path, 'r') as f:
+    with open(contract_path) as f:
         source_code = f.read()
 
     # Compile contract
-    compiled = compile_code(source_code, output_formats=['bytecode', 'abi'])
+    compiled = compile_code(source_code, output_formats=["bytecode", "abi"])
 
     print("[OK] Contract compiled successfully!")
-    return compiled['bytecode'], compiled['abi']
+    return compiled["bytecode"], compiled["abi"]
+
 
 def get_network_config(network: str = "local"):
     """Get network configuration"""
@@ -44,33 +46,33 @@ def get_network_config(network: str = "local"):
         "local": {
             "rpc_url": "http://127.0.0.1:8545",
             "chain_id": 31337,
-            "name": "Local Hardhat"
+            "name": "Local Hardhat",
         },
         "sepolia": {
             "rpc_url": f"https://eth-sepolia.g.alchemy.com/v2/{os.getenv('ALCHEMY_API_KEY', '')}",
             "chain_id": 11155111,
-            "name": "Ethereum Sepolia"
+            "name": "Ethereum Sepolia",
         },
         "amoy": {
             "rpc_url": f"https://polygon-amoy.g.alchemy.com/v2/{os.getenv('ALCHEMY_API_KEY', '')}",
             "chain_id": 80002,
-            "name": "Polygon Amoy"
+            "name": "Polygon Amoy",
         },
         "arbitrum_sepolia": {
             "rpc_url": f"https://arb-sepolia.g.alchemy.com/v2/{os.getenv('ALCHEMY_API_KEY', '')}",
             "chain_id": 421614,
-            "name": "Arbitrum Sepolia"
+            "name": "Arbitrum Sepolia",
         },
         "optimism_sepolia": {
             "rpc_url": f"https://opt-sepolia.g.alchemy.com/v2/{os.getenv('ALCHEMY_API_KEY', '')}",
             "chain_id": 11155420,
-            "name": "Optimism Sepolia"
+            "name": "Optimism Sepolia",
         },
         "base_sepolia": {
             "rpc_url": f"https://base-sepolia.g.alchemy.com/v2/{os.getenv('ALCHEMY_API_KEY', '')}",
             "chain_id": 84532,
-            "name": "Base Sepolia"
-        }
+            "name": "Base Sepolia",
+        },
     }
     return networks.get(network, networks["local"])
 
@@ -122,17 +124,19 @@ def deploy_contract(network: str = "local"):
     if account:
         # Sign transaction for testnet
         nonce = w3.eth.get_transaction_count(deployer)
-        tx = Contract.constructor().build_transaction({
-            'from': deployer,
-            'nonce': nonce,
-            'gas': 3000000,
-            'gasPrice': w3.eth.gas_price
-        })
+        tx = Contract.constructor().build_transaction(
+            {
+                "from": deployer,
+                "nonce": nonce,
+                "gas": 3000000,
+                "gasPrice": w3.eth.gas_price,
+            }
+        )
         signed = account.sign_transaction(tx)
         tx_hash = w3.eth.send_raw_transaction(signed.rawTransaction)
     else:
         # Direct transact for local
-        tx_hash = Contract.constructor().transact({'from': deployer})
+        tx_hash = Contract.constructor().transact({"from": deployer})
 
     print(f"Waiting for transaction: {tx_hash.hex()}")
     tx_receipt = w3.eth.wait_for_transaction_receipt(tx_hash, timeout=300)
@@ -145,25 +149,25 @@ def deploy_contract(network: str = "local"):
 
         # Save deployment info
         deployment_info = {
-            'network': network,
-            'network_name': config['name'],
-            'chain_id': config['chain_id'],
-            'contract_name': 'TesseractBuffer',
-            'contract_address': contract_address,
-            'deployer': deployer,
-            'transaction_hash': tx_hash.hex(),
-            'block_number': tx_receipt.blockNumber,
-            'gas_used': tx_receipt.gasUsed,
-            'deployment_time': int(time.time())
+            "network": network,
+            "network_name": config["name"],
+            "chain_id": config["chain_id"],
+            "contract_name": "TesseractBuffer",
+            "contract_address": contract_address,
+            "deployer": deployer,
+            "transaction_hash": tx_hash.hex(),
+            "block_number": tx_receipt.blockNumber,
+            "gas_used": tx_receipt.gasUsed,
+            "deployment_time": int(time.time()),
         }
 
-        os.makedirs('deployments', exist_ok=True)
-        deployment_file = f'deployments/{network}_deployment.json'
-        with open(deployment_file, 'w') as f:
+        os.makedirs("deployments", exist_ok=True)
+        deployment_file = f"deployments/{network}_deployment.json"
+        with open(deployment_file, "w") as f:
             json.dump(deployment_info, f, indent=2)
 
         # Also save ABI separately
-        with open('deployments/TesseractBuffer_abi.json', 'w') as f:
+        with open("deployments/TesseractBuffer_abi.json", "w") as f:
             json.dump(abi, f, indent=2)
 
         print(f"Deployment info saved to {deployment_file}")
@@ -172,6 +176,7 @@ def deploy_contract(network: str = "local"):
     else:
         print("[ERROR] Deployment failed!")
         return None, None
+
 
 def test_basic_functionality(contract, w3):
     """Test basic contract functionality"""
@@ -191,28 +196,25 @@ def test_basic_functionality(contract, w3):
         # Add operator
         if operator != deployer:
             print(f"👥 Adding operator: {operator}")
-            tx_hash = contract.functions.add_operator(operator).transact({'from': deployer})
+            tx_hash = contract.functions.add_operator(operator).transact(
+                {"from": deployer}
+            )
             w3.eth.wait_for_transaction_receipt(tx_hash)
             print("✅ Operator added")
 
         # Test transaction buffering
         print("📦 Testing transaction buffering...")
 
-        tx_id = b'\x01' * 32  # Simple test transaction ID
+        tx_id = b"\x01" * 32  # Simple test transaction ID
         origin_rollup = deployer
         target_rollup = operator
         payload = b"test payload"
-        dependency_tx_id = b'\x00' * 32  # No dependency
+        dependency_tx_id = b"\x00" * 32  # No dependency
         timestamp = int(time.time()) + 10  # 10 seconds from now
 
         tx_hash = contract.functions.buffer_transaction(
-            tx_id,
-            origin_rollup,
-            target_rollup,
-            payload,
-            dependency_tx_id,
-            timestamp
-        ).transact({'from': operator})
+            tx_id, origin_rollup, target_rollup, payload, dependency_tx_id, timestamp
+        ).transact({"from": operator})
 
         receipt = w3.eth.wait_for_transaction_receipt(tx_hash)
         print(f"✅ Transaction buffered (Gas: {receipt.gasUsed:,})")
@@ -227,7 +229,9 @@ def test_basic_functionality(contract, w3):
 
         # Test dependency resolution
         print("🔄 Testing dependency resolution...")
-        tx_hash = contract.functions.resolve_dependency(tx_id).transact({'from': operator})
+        tx_hash = contract.functions.resolve_dependency(tx_id).transact(
+            {"from": operator}
+        )
         w3.eth.wait_for_transaction_receipt(tx_hash)
 
         # Check if ready
@@ -242,6 +246,7 @@ def test_basic_functionality(contract, w3):
     except Exception as e:
         print(f"❌ Test failed: {e}")
         return False
+
 
 def main():
     """Main deployment function"""
@@ -281,6 +286,7 @@ def main():
 
     except Exception as e:
         print(f"[ERROR] Deployment failed: {e}")
+
 
 if __name__ == "__main__":
     main()

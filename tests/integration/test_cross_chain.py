@@ -20,23 +20,20 @@ Requirements:
     - Environment: SEPOLIA_RPC_URL, POLYGON_AMOY_RPC_URL (optional, uses defaults)
 """
 
-import asyncio
-import json
-import os
 import subprocess
 import time
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
 
 import pytest
 from eth_utils import keccak
-from web3 import Web3
 from vyper import compile_code
+from web3 import Web3
+from web3.exceptions import ContractLogicError
 
 # Skip all tests if Anvil is not installed
 pytestmark = pytest.mark.skipif(
     subprocess.run(["which", "anvil"], capture_output=True).returncode != 0,
-    reason="Anvil not installed - install via: curl -L https://foundry.paradigm.xyz | bash && foundryup"
+    reason="Anvil not installed - install via: curl -L https://foundry.paradigm.xyz | bash && foundryup",
 )
 
 
@@ -70,23 +67,27 @@ TOKEN_CONTRACT = CONTRACT_DIR / "TesseractToken.vy"
 # Fixtures
 # ============================================================================
 
+
 class AnvilInstance:
     """Manages an Anvil instance for testing."""
 
-    def __init__(self, port: int, chain_id: int, fork_url: Optional[str] = None):
+    def __init__(self, port: int, chain_id: int, fork_url: str | None = None):
         self.port = port
         self.chain_id = chain_id
         self.fork_url = fork_url
-        self.process: Optional[subprocess.Popen] = None
-        self.w3: Optional[Web3] = None
+        self.process: subprocess.Popen | None = None
+        self.w3: Web3 | None = None
 
     def start(self):
         """Start the Anvil instance."""
         cmd = [
             "anvil",
-            "--port", str(self.port),
-            "--chain-id", str(self.chain_id),
-            "--block-time", "1",  # 1 second blocks
+            "--port",
+            str(self.port),
+            "--chain-id",
+            str(self.chain_id),
+            "--block-time",
+            "1",  # 1 second blocks
             "--silent",
         ]
 
@@ -140,14 +141,14 @@ class CrossChainTestSetup:
     """Manages multi-chain test setup with deployed contracts."""
 
     def __init__(self):
-        self.chain_a: Optional[AnvilInstance] = None
-        self.chain_b: Optional[AnvilInstance] = None
-        self.chain_c: Optional[AnvilInstance] = None
+        self.chain_a: AnvilInstance | None = None
+        self.chain_b: AnvilInstance | None = None
+        self.chain_c: AnvilInstance | None = None
 
-        self.buffer_a: Optional[str] = None
-        self.buffer_b: Optional[str] = None
-        self.coordinator_a: Optional[str] = None
-        self.coordinator_b: Optional[str] = None
+        self.buffer_a: str | None = None
+        self.buffer_b: str | None = None
+        self.coordinator_a: str | None = None
+        self.coordinator_b: str | None = None
 
         self.compiled_buffer = None
         self.compiled_coordinator = None
@@ -160,43 +161,41 @@ class CrossChainTestSetup:
 
         with open(COORDINATOR_CONTRACT) as f:
             source = f.read()
-        self.compiled_coordinator = compile_code(source, output_formats=["abi", "bytecode"])
-
-    def deploy_contract(self, w3: Web3, compiled: dict, deployer: str, *args) -> Tuple[str, any]:
-        """Deploy a contract and return address and contract instance."""
-        contract = w3.eth.contract(
-            abi=compiled["abi"],
-            bytecode=compiled["bytecode"]
+        self.compiled_coordinator = compile_code(
+            source, output_formats=["abi", "bytecode"]
         )
+
+    def deploy_contract(
+        self, w3: Web3, compiled: dict, deployer: str, *args
+    ) -> tuple[str, any]:
+        """Deploy a contract and return address and contract instance."""
+        contract = w3.eth.contract(abi=compiled["abi"], bytecode=compiled["bytecode"])
 
         tx_hash = contract.constructor(*args).transact({"from": deployer})
         receipt = w3.eth.wait_for_transaction_receipt(tx_hash)
 
-        deployed = w3.eth.contract(
-            address=receipt.contractAddress,
-            abi=compiled["abi"]
-        )
+        deployed = w3.eth.contract(address=receipt.contractAddress, abi=compiled["abi"])
 
         return receipt.contractAddress, deployed
 
-    def setup_chain(self, anvil: AnvilInstance, deployer: str) -> Tuple[str, str, any, any]:
+    def setup_chain(
+        self, anvil: AnvilInstance, deployer: str
+    ) -> tuple[str, str, any, any]:
         """Deploy contracts on a chain and configure them."""
         # Deploy TesseractBuffer
         buffer_addr, buffer = self.deploy_contract(
-            anvil.w3,
-            self.compiled_buffer,
-            deployer
+            anvil.w3, self.compiled_buffer, deployer
         )
 
         # Deploy AtomicSwapCoordinator
         coord_addr, coordinator = self.deploy_contract(
-            anvil.w3,
-            self.compiled_coordinator,
-            deployer
+            anvil.w3, self.compiled_coordinator, deployer
         )
 
         # Configure coordinator to use buffer
-        coordinator.functions.set_tesseract_buffer(buffer_addr).transact({"from": deployer})
+        coordinator.functions.set_tesseract_buffer(buffer_addr).transact(
+            {"from": deployer}
+        )
 
         # Grant roles
         BUFFER_ROLE = Web3.keccak(text="BUFFER_ROLE")
@@ -233,14 +232,14 @@ def cross_chain_setup():
         setup.buffer_a,
         setup.coordinator_a,
         setup.buffer_contract_a,
-        setup.coordinator_contract_a
+        setup.coordinator_contract_a,
     ) = setup.setup_chain(setup.chain_a, deployer_a)
 
     (
         setup.buffer_b,
         setup.coordinator_b,
         setup.buffer_contract_b,
-        setup.coordinator_contract_b
+        setup.coordinator_contract_b,
     ) = setup.setup_chain(setup.chain_b, deployer_b)
 
     yield setup
@@ -272,6 +271,7 @@ def relayer(cross_chain_setup):
 # Helper Functions
 # ============================================================================
 
+
 def generate_tx_id(seed: str) -> bytes:
     """Generate a unique transaction ID."""
     return keccak(text=f"{seed}_{time.time()}")
@@ -285,6 +285,7 @@ def generate_order_id(seed: str) -> bytes:
 # ============================================================================
 # Test Cases
 # ============================================================================
+
 
 class TestBasicCrossChainSwap:
     """Test basic cross-chain swap functionality."""
@@ -303,7 +304,7 @@ class TestBasicCrossChainSwap:
             setup.buffer_b,  # target (cross-chain)
             b"test_payload",
             bytes(32),  # no dependency
-            future_ts
+            future_ts,
         ).transact({"from": relayer})
 
         # Verify buffered
@@ -319,12 +320,7 @@ class TestBasicCrossChainSwap:
 
         # Buffer transaction
         setup.buffer_contract_a.functions.buffer_transaction(
-            tx_id,
-            setup.buffer_a,
-            setup.buffer_b,
-            b"test_payload",
-            bytes(32),
-            future_ts
+            tx_id, setup.buffer_a, setup.buffer_b, b"test_payload", bytes(32), future_ts
         ).transact({"from": relayer})
 
         # Mine blocks to pass MIN_RESOLUTION_DELAY (2 blocks)
@@ -334,7 +330,9 @@ class TestBasicCrossChainSwap:
         setup.chain_a.advance_time(60)
 
         # Resolve
-        setup.buffer_contract_a.functions.resolve_dependency(tx_id).transact({"from": relayer})
+        setup.buffer_contract_a.functions.resolve_dependency(tx_id).transact(
+            {"from": relayer}
+        )
 
         # Verify ready
         tx = setup.buffer_contract_a.functions.get_transaction(tx_id).call()
@@ -361,7 +359,7 @@ class TestBasicCrossChainSwap:
             bytes(32),  # no dependency
             future_ts,
             swap_group_id,
-            relayer  # refund recipient
+            relayer,  # refund recipient
         ).transact({"from": relayer})
 
         # Transaction on Chain B (mirror leg)
@@ -379,7 +377,7 @@ class TestBasicCrossChainSwap:
             bytes(32),
             future_ts_b,
             swap_group_id,
-            relayer_b
+            relayer_b,
         ).transact({"from": relayer_b})
 
         # Verify both are buffered
@@ -413,7 +411,7 @@ class TestSwapGroups:
                 bytes(32),
                 future_ts,
                 swap_group_id,
-                relayer
+                relayer,
             ).transact({"from": relayer})
 
         # Check swap group count
@@ -421,10 +419,14 @@ class TestSwapGroups:
         assert count == 3
 
         # Check status
-        total, ready, all_ready = setup.buffer_contract_a.functions.get_swap_group_status(swap_group_id).call()
+        total, ready, all_ready = (
+            setup.buffer_contract_a.functions.get_swap_group_status(
+                swap_group_id
+            ).call()
+        )
         assert total == 3
         assert ready == 0
-        assert all_ready == False
+        assert all_ready is False
 
     def test_swap_group_max_size(self, cross_chain_setup, relayer):
         """Test swap group enforces max size of 4."""
@@ -446,7 +448,7 @@ class TestSwapGroups:
                 bytes(32),
                 future_ts,
                 swap_group_id,
-                relayer
+                relayer,
             ).transact({"from": relayer})
 
         # Try to add 5th - should fail
@@ -462,10 +464,13 @@ class TestSwapGroups:
                 bytes(32),
                 future_ts,
                 swap_group_id,
-                relayer
+                relayer,
             ).transact({"from": relayer})
 
-        assert "full" in str(exc_info.value).lower() or "revert" in str(exc_info.value).lower()
+        assert (
+            "full" in str(exc_info.value).lower()
+            or "revert" in str(exc_info.value).lower()
+        )
 
 
 class TestTimeoutAndRefund:
@@ -485,7 +490,7 @@ class TestTimeoutAndRefund:
             setup.buffer_b,
             b"expiring_payload",
             bytes(32),
-            short_ts
+            short_ts,
         ).transact({"from": relayer})
 
         # Mine blocks to pass resolution delay
@@ -495,8 +500,10 @@ class TestTimeoutAndRefund:
         setup.chain_a.advance_time(100)
 
         # Try to resolve - should fail due to expiry
-        with pytest.raises(Exception) as exc_info:
-            setup.buffer_contract_a.functions.resolve_dependency(tx_id).transact({"from": relayer})
+        with pytest.raises(ContractLogicError):
+            setup.buffer_contract_a.functions.resolve_dependency(tx_id).transact(
+                {"from": relayer}
+            )
 
         # Check state is EXPIRED
         tx = setup.buffer_contract_a.functions.get_transaction(tx_id).call()
@@ -519,7 +526,7 @@ class TestTimeoutAndRefund:
             bytes(32),
             short_ts,
             bytes(32),  # no swap group
-            relayer
+            relayer,
         ).transact({"from": relayer})
 
         # Mine and advance time
@@ -528,12 +535,16 @@ class TestTimeoutAndRefund:
 
         # Trigger expiry by attempting resolution
         try:
-            setup.buffer_contract_a.functions.resolve_dependency(tx_id).transact({"from": relayer})
+            setup.buffer_contract_a.functions.resolve_dependency(tx_id).transact(
+                {"from": relayer}
+            )
         except Exception:
             pass  # Expected to fail
 
         # Claim refund
-        setup.buffer_contract_a.functions.claim_refund(tx_id).transact({"from": relayer})
+        setup.buffer_contract_a.functions.claim_refund(tx_id).transact(
+            {"from": relayer}
+        )
 
         # Verify REFUNDED state
         tx = setup.buffer_contract_a.functions.get_transaction(tx_id).call()
@@ -563,7 +574,7 @@ class TestCommitReveal:
             bytes(32),
             future_ts,
             bytes(32),
-            relayer
+            relayer,
         ).transact({"from": relayer})
 
         # Mine a block
@@ -571,14 +582,12 @@ class TestCommitReveal:
 
         # Reveal
         setup.buffer_contract_a.functions.reveal_transaction(
-            tx_id,
-            payload,
-            secret
+            tx_id, payload, secret
         ).transact({"from": relayer})
 
         # Check revealed
         revealed = setup.buffer_contract_a.functions.reveals(tx_id).call()
-        assert revealed == True
+        assert revealed is True
 
     def test_reveal_with_wrong_secret_fails(self, cross_chain_setup, relayer):
         """Test revealing with wrong secret fails."""
@@ -600,7 +609,7 @@ class TestCommitReveal:
             bytes(32),
             future_ts,
             bytes(32),
-            relayer
+            relayer,
         ).transact({"from": relayer})
 
         setup.chain_a.mine_blocks(1)
@@ -608,12 +617,13 @@ class TestCommitReveal:
         # Try to reveal with wrong secret
         with pytest.raises(Exception) as exc_info:
             setup.buffer_contract_a.functions.reveal_transaction(
-                tx_id,
-                payload,
-                wrong_secret
+                tx_id, payload, wrong_secret
             ).transact({"from": relayer})
 
-        assert "mismatch" in str(exc_info.value).lower() or "revert" in str(exc_info.value).lower()
+        assert (
+            "mismatch" in str(exc_info.value).lower()
+            or "revert" in str(exc_info.value).lower()
+        )
 
 
 class TestAtomicSwapCoordinator:
@@ -638,7 +648,7 @@ class TestAtomicSwapCoordinator:
             1800,  # min receive (slippage protection)
             deadline,
             50,  # 0.5% relayer reward
-            "0x0000000000000000000000000000000000000000"  # open order
+            "0x0000000000000000000000000000000000000000",  # open order
         ).transact({"from": maker})
 
         # Verify order created
@@ -650,8 +660,7 @@ class TestAtomicSwapCoordinator:
 
         # Take order
         setup.coordinator_contract_a.functions.take_swap_order(
-            order_id,
-            1000  # full fill
+            order_id, 1000  # full fill
         ).transact({"from": taker})
 
         # Verify matched
@@ -678,14 +687,13 @@ class TestAtomicSwapCoordinator:
             1800,
             deadline,
             50,
-            "0x0000000000000000000000000000000000000000"
+            "0x0000000000000000000000000000000000000000",
         ).transact({"from": maker})
 
         # Take partial (400)
-        setup.coordinator_contract_a.functions.take_swap_order(
-            order_id,
-            400
-        ).transact({"from": taker})
+        setup.coordinator_contract_a.functions.take_swap_order(order_id, 400).transact(
+            {"from": taker}
+        )
 
         # Verify partial fill
         order = setup.coordinator_contract_a.functions.get_order(order_id).call()
@@ -693,7 +701,9 @@ class TestAtomicSwapCoordinator:
         assert order[13] == 400  # filled_offer_amount
 
         # Get remaining
-        remaining = setup.coordinator_contract_a.functions.get_remaining_offer(order_id).call()
+        remaining = setup.coordinator_contract_a.functions.get_remaining_offer(
+            order_id
+        ).call()
         assert remaining == 600
 
     def test_cancel_order(self, cross_chain_setup, maker):
@@ -714,19 +724,23 @@ class TestAtomicSwapCoordinator:
             1800,
             deadline,
             50,
-            "0x0000000000000000000000000000000000000000"
+            "0x0000000000000000000000000000000000000000",
         ).transact({"from": maker})
 
         # Cancel
-        setup.coordinator_contract_a.functions.cancel_order(order_id).transact({"from": maker})
+        setup.coordinator_contract_a.functions.cancel_order(order_id).transact(
+            {"from": maker}
+        )
 
         # Verify cancelled
         order = setup.coordinator_contract_a.functions.get_order(order_id).call()
         assert order[11] == 6  # CANCELLED state
 
         # Verify not fillable
-        fillable = setup.coordinator_contract_a.functions.is_order_fillable(order_id).call()
-        assert fillable == False
+        fillable = setup.coordinator_contract_a.functions.is_order_fillable(
+            order_id
+        ).call()
+        assert fillable is False
 
 
 class TestProtocolFees:
@@ -739,15 +753,16 @@ class TestProtocolFees:
         amount = 10000 * 10**18  # 10,000 tokens
 
         # Calculate fee preview (no TESS token configured, no discount)
-        fee, has_discount = setup.coordinator_contract_a.functions.calculate_fee_preview(
-            amount,
-            maker
-        ).call()
+        fee, has_discount = (
+            setup.coordinator_contract_a.functions.calculate_fee_preview(
+                amount, maker
+            ).call()
+        )
 
         # Default fee is 0.2% = 20 bps
         expected_fee = (amount * 20) // 10000
         assert fee == expected_fee
-        assert has_discount == False
+        assert has_discount is False
 
     def test_set_protocol_fee(self, cross_chain_setup):
         """Test updating protocol fee."""
@@ -759,14 +774,18 @@ class TestProtocolFees:
         assert current_fee == 20  # Default 0.2%
 
         # Set new fee
-        setup.coordinator_contract_a.functions.set_protocol_fee(25).transact({"from": deployer})
+        setup.coordinator_contract_a.functions.set_protocol_fee(25).transact(
+            {"from": deployer}
+        )
 
         # Verify
         new_fee = setup.coordinator_contract_a.functions.protocol_fee_bps().call()
         assert new_fee == 25
 
         # Reset to default
-        setup.coordinator_contract_a.functions.set_protocol_fee(20).transact({"from": deployer})
+        setup.coordinator_contract_a.functions.set_protocol_fee(20).transact(
+            {"from": deployer}
+        )
 
 
 class TestDependencyResolution:
@@ -786,7 +805,7 @@ class TestDependencyResolution:
             setup.buffer_b,
             b"first_payload",
             bytes(32),  # no dependency
-            future_ts
+            future_ts,
         ).transact({"from": relayer})
 
         # Second transaction (depends on first)
@@ -798,7 +817,7 @@ class TestDependencyResolution:
             setup.buffer_b,
             b"second_payload",
             tx_id_1,  # depends on tx_id_1
-            future_ts
+            future_ts,
         ).transact({"from": relayer})
 
         # Mine blocks
@@ -806,14 +825,18 @@ class TestDependencyResolution:
         setup.chain_a.advance_time(60)
 
         # Resolve first transaction
-        setup.buffer_contract_a.functions.resolve_dependency(tx_id_1).transact({"from": relayer})
+        setup.buffer_contract_a.functions.resolve_dependency(tx_id_1).transact(
+            {"from": relayer}
+        )
 
         # Verify first is ready
         tx_1 = setup.buffer_contract_a.functions.get_transaction(tx_id_1).call()
         assert tx_1[5] == 2  # READY
 
         # Now second can be resolved
-        setup.buffer_contract_a.functions.resolve_dependency(tx_id_2).transact({"from": relayer})
+        setup.buffer_contract_a.functions.resolve_dependency(tx_id_2).transact(
+            {"from": relayer}
+        )
 
         # Verify second is ready
         tx_2 = setup.buffer_contract_a.functions.get_transaction(tx_id_2).call()

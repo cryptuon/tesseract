@@ -18,24 +18,21 @@ Metrics collected:
 - Failure rate
 """
 
-import asyncio
 import statistics
+import subprocess
 import time
 from dataclasses import dataclass, field
-from typing import List, Dict
-import subprocess
-import os
+from pathlib import Path
 
 import pytest
 from eth_utils import keccak
-from web3 import Web3
 from vyper import compile_code
-from pathlib import Path
+from web3 import Web3
 
 # Skip if Anvil not installed
 pytestmark = pytest.mark.skipif(
     subprocess.run(["which", "anvil"], capture_output=True).returncode != 0,
-    reason="Anvil not installed"
+    reason="Anvil not installed",
 )
 
 # Test configuration
@@ -51,11 +48,12 @@ DEPLOYER_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff
 @dataclass
 class LoadTestMetrics:
     """Metrics collected during load testing."""
+
     total_transactions: int = 0
     successful_transactions: int = 0
     failed_transactions: int = 0
-    gas_used: List[int] = field(default_factory=list)
-    latencies_ms: List[float] = field(default_factory=list)
+    gas_used: list[int] = field(default_factory=list)
+    latencies_ms: list[float] = field(default_factory=list)
     start_time: float = 0
     end_time: float = 0
 
@@ -141,12 +139,17 @@ class LoadTestAnvil:
         """Start Anvil with performance settings."""
         cmd = [
             "anvil",
-            "--port", str(self.port),
-            "--chain-id", str(self.chain_id),
-            "--block-time", "1",
+            "--port",
+            str(self.port),
+            "--chain-id",
+            str(self.chain_id),
+            "--block-time",
+            "1",
             "--silent",
-            "--accounts", "100",  # More test accounts
-            "--balance", "10000",  # 10k ETH each
+            "--accounts",
+            "100",  # More test accounts
+            "--balance",
+            "10000",  # 10k ETH each
         ]
 
         self.process = subprocess.Popen(
@@ -184,16 +187,12 @@ def load_test_env():
 
     deployer = anvil.w3.eth.account.from_key(DEPLOYER_KEY).address
 
-    contract = anvil.w3.eth.contract(
-        abi=compiled["abi"],
-        bytecode=compiled["bytecode"]
-    )
+    contract = anvil.w3.eth.contract(abi=compiled["abi"], bytecode=compiled["bytecode"])
     tx_hash = contract.constructor().transact({"from": deployer})
     receipt = anvil.w3.eth.wait_for_transaction_receipt(tx_hash)
 
     deployed = anvil.w3.eth.contract(
-        address=receipt.contractAddress,
-        abi=compiled["abi"]
+        address=receipt.contractAddress, abi=compiled["abi"]
     )
 
     # Grant roles to deployer for testing
@@ -229,14 +228,18 @@ class TestThroughput:
 
             try:
                 start = time.time()
-                tx_hash = env["contract"].functions.buffer_transaction(
-                    tx_id,
-                    env["deployer"],
-                    "0x2222222222222222222222222222222222222222",
-                    f"payload_{i}".encode(),
-                    bytes(32),
-                    future_ts
-                ).transact({"from": env["deployer"]})
+                tx_hash = (
+                    env["contract"]
+                    .functions.buffer_transaction(
+                        tx_id,
+                        env["deployer"],
+                        "0x2222222222222222222222222222222222222222",
+                        f"payload_{i}".encode(),
+                        bytes(32),
+                        future_ts,
+                    )
+                    .transact({"from": env["deployer"]})
+                )
 
                 receipt = env["w3"].eth.wait_for_transaction_receipt(tx_hash)
                 end = time.time()
@@ -249,7 +252,7 @@ class TestThroughput:
                 else:
                     metrics.failed_transactions += 1
 
-            except Exception as e:
+            except Exception:
                 metrics.total_transactions += 1
                 metrics.failed_transactions += 1
 
@@ -258,7 +261,9 @@ class TestThroughput:
         print(metrics.summary())
 
         # Assertions
-        assert metrics.success_rate >= 90, f"Success rate too low: {metrics.success_rate}%"
+        assert (
+            metrics.success_rate >= 90
+        ), f"Success rate too low: {metrics.success_rate}%"
         assert metrics.tps >= 1, f"TPS too low: {metrics.tps}"
 
     def test_burst_buffer(self, load_test_env):
@@ -277,14 +282,18 @@ class TestThroughput:
             future_ts = env["w3"].eth.get_block("latest").timestamp + 120
 
             try:
-                tx_hash = env["contract"].functions.buffer_transaction(
-                    tx_id,
-                    env["deployer"],
-                    "0x3333333333333333333333333333333333333333",
-                    f"burst_payload_{i}".encode(),
-                    bytes(32),
-                    future_ts
-                ).transact({"from": env["deployer"]})
+                tx_hash = (
+                    env["contract"]
+                    .functions.buffer_transaction(
+                        tx_id,
+                        env["deployer"],
+                        "0x3333333333333333333333333333333333333333",
+                        f"burst_payload_{i}".encode(),
+                        bytes(32),
+                        future_ts,
+                    )
+                    .transact({"from": env["deployer"]})
+                )
 
                 tx_hashes.append((tx_hash, time.time()))
                 metrics.total_transactions += 1
@@ -296,7 +305,9 @@ class TestThroughput:
         # Wait for all receipts
         for tx_hash, submit_time in tx_hashes:
             try:
-                receipt = env["w3"].eth.wait_for_transaction_receipt(tx_hash, timeout=30)
+                receipt = env["w3"].eth.wait_for_transaction_receipt(
+                    tx_hash, timeout=30
+                )
                 end_time = time.time()
 
                 if receipt.status == 1:
@@ -312,7 +323,9 @@ class TestThroughput:
 
         print(metrics.summary())
 
-        assert metrics.success_rate >= 80, f"Burst success rate too low: {metrics.success_rate}%"
+        assert (
+            metrics.success_rate >= 80
+        ), f"Burst success rate too low: {metrics.success_rate}%"
 
 
 class TestGasEfficiency:
@@ -327,14 +340,18 @@ class TestGasEfficiency:
             tx_id = keccak(text=f"gas_test_{i}_{time.time()}")
             future_ts = env["w3"].eth.get_block("latest").timestamp + 60
 
-            tx_hash = env["contract"].functions.buffer_transaction(
-                tx_id,
-                env["deployer"],
-                "0x4444444444444444444444444444444444444444",
-                b"x" * (64 + i * 10),  # Varying payload sizes
-                bytes(32),
-                future_ts
-            ).transact({"from": env["deployer"]})
+            tx_hash = (
+                env["contract"]
+                .functions.buffer_transaction(
+                    tx_id,
+                    env["deployer"],
+                    "0x4444444444444444444444444444444444444444",
+                    b"x" * (64 + i * 10),  # Varying payload sizes
+                    bytes(32),
+                    future_ts,
+                )
+                .transact({"from": env["deployer"]})
+            )
 
             receipt = env["w3"].eth.wait_for_transaction_receipt(tx_hash)
             gas_costs.append(receipt.gasUsed)
@@ -343,14 +360,16 @@ class TestGasEfficiency:
         max_gas = max(gas_costs)
         min_gas = min(gas_costs)
 
-        print(f"""
+        print(
+            f"""
 Gas Efficiency Report
 =====================
 Average Gas: {avg_gas:,.0f}
 Min Gas: {min_gas:,.0f}
 Max Gas: {max_gas:,.0f}
 Variance: {max_gas - min_gas:,.0f}
-""")
+"""
+        )
 
         # Gas should be reasonable (< 200k for buffer)
         assert avg_gas < 200_000, f"Average gas too high: {avg_gas}"
@@ -371,7 +390,7 @@ Variance: {max_gas - min_gas:,.0f}
                 "0x5555555555555555555555555555555555555555",
                 b"resolve_test_payload",
                 bytes(32),
-                future_ts
+                future_ts,
             ).transact({"from": env["deployer"]})
 
             # Mine blocks
@@ -383,8 +402,10 @@ Variance: {max_gas - min_gas:,.0f}
             env["w3"].testing.mine()
 
             # Resolve
-            tx_hash = env["contract"].functions.resolve_dependency(tx_id).transact(
-                {"from": env["deployer"]}
+            tx_hash = (
+                env["contract"]
+                .functions.resolve_dependency(tx_id)
+                .transact({"from": env["deployer"]})
             )
             receipt = env["w3"].eth.wait_for_transaction_receipt(tx_hash)
             gas_costs.append(receipt.gasUsed)
@@ -424,8 +445,7 @@ class TestRateLimiting:
         """Test per-user rate limiting."""
         env = load_test_env
 
-        # Max 10 transactions per block per user
-        MAX_USER_TX_PER_BLOCK = 10
+        # The contract allows max 10 transactions per block per user
 
         successful = 0
         failed = 0
@@ -436,14 +456,18 @@ class TestRateLimiting:
             future_ts = env["w3"].eth.get_block("latest").timestamp + 60
 
             try:
-                tx_hash = env["contract"].functions.buffer_transaction(
-                    tx_id,
-                    env["deployer"],
-                    "0x6666666666666666666666666666666666666666",
-                    f"rate_test_{i}".encode(),
-                    bytes(32),
-                    future_ts
-                ).transact({"from": env["deployer"]})
+                tx_hash = (
+                    env["contract"]
+                    .functions.buffer_transaction(
+                        tx_id,
+                        env["deployer"],
+                        "0x6666666666666666666666666666666666666666",
+                        f"rate_test_{i}".encode(),
+                        bytes(32),
+                        future_ts,
+                    )
+                    .transact({"from": env["deployer"]})
+                )
 
                 receipt = env["w3"].eth.wait_for_transaction_receipt(tx_hash)
                 if receipt.status == 1:
@@ -451,7 +475,7 @@ class TestRateLimiting:
                 else:
                     failed += 1
 
-            except Exception as e:
+            except Exception:
                 failed += 1
 
         print(f"Rate limit test: {successful} successful, {failed} failed")
@@ -474,14 +498,18 @@ class TestStressConditions:
         # Create max-size payload
         large_payload = b"x" * max_payload_size
 
-        tx_hash = env["contract"].functions.buffer_transaction(
-            tx_id,
-            env["deployer"],
-            "0x7777777777777777777777777777777777777777",
-            large_payload,
-            bytes(32),
-            future_ts
-        ).transact({"from": env["deployer"]})
+        tx_hash = (
+            env["contract"]
+            .functions.buffer_transaction(
+                tx_id,
+                env["deployer"],
+                "0x7777777777777777777777777777777777777777",
+                large_payload,
+                bytes(32),
+                future_ts,
+            )
+            .transact({"from": env["deployer"]})
+        )
 
         receipt = env["w3"].eth.wait_for_transaction_receipt(tx_hash)
         assert receipt.status == 1, "Large payload transaction failed"
@@ -511,14 +539,16 @@ class TestStressConditions:
                     bytes(32),
                     future_ts,
                     swap_group_id,
-                    env["deployer"]
+                    env["deployer"],
                 ).transact({"from": env["deployer"]})
 
             # Verify group count
             count = env["contract"].functions.swap_group_count(swap_group_id).call()
             assert count == txs_per_group
 
-        print(f"Created {num_groups} swap groups with {txs_per_group} transactions each")
+        print(
+            f"Created {num_groups} swap groups with {txs_per_group} transactions each"
+        )
 
 
 if __name__ == "__main__":

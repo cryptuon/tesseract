@@ -5,9 +5,11 @@ Tests contract compilation and basic operations
 """
 
 import time
-from web3 import Web3
-from vyper import compile_code
 from pathlib import Path
+
+from vyper import compile_code
+from web3 import Web3
+
 
 def test_compilation():
     """Test that the contract compiles without errors"""
@@ -19,11 +21,11 @@ def test_compilation():
         return False
 
     try:
-        with open(contract_path, 'r') as f:
+        with open(contract_path) as f:
             source_code = f.read()
 
         # Compile contract
-        compiled = compile_code(source_code, output_formats=['bytecode', 'abi'])
+        compiled = compile_code(source_code, output_formats=["bytecode", "abi"])
 
         print("✅ Contract compilation successful!")
         print(f"📦 Bytecode length: {len(compiled['bytecode'])} bytes")
@@ -35,35 +37,36 @@ def test_compilation():
         print(f"❌ Compilation failed: {e}")
         return False
 
+
 def test_contract_interface():
     """Test that the contract has expected functions"""
     print("\n🔍 Testing contract interface...")
 
     contract_path = Path("contracts/TesseractSimple.vy")
-    with open(contract_path, 'r') as f:
+    with open(contract_path) as f:
         source_code = f.read()
 
-    compiled = compile_code(source_code, output_formats=['abi'])
-    abi = compiled['abi']
+    compiled = compile_code(source_code, output_formats=["abi"])
+    abi = compiled["abi"]
 
     # Expected functions
     expected_functions = [
-        'owner',
-        'coordination_window',
-        'transaction_count',
-        'add_operator',
-        'remove_operator',
-        'buffer_transaction',
-        'resolve_dependency',
-        'is_transaction_ready',
-        'get_transaction_state',
-        'get_transaction_details',
-        'mark_executed',
-        'set_coordination_window'
+        "owner",
+        "coordination_window",
+        "transaction_count",
+        "add_operator",
+        "remove_operator",
+        "buffer_transaction",
+        "resolve_dependency",
+        "is_transaction_ready",
+        "get_transaction_state",
+        "get_transaction_details",
+        "mark_executed",
+        "set_coordination_window",
     ]
 
     # Extract function names from ABI
-    function_names = [item['name'] for item in abi if item['type'] == 'function']
+    function_names = [item["name"] for item in abi if item["type"] == "function"]
 
     print(f"📋 Found functions: {', '.join(function_names)}")
 
@@ -74,6 +77,7 @@ def test_contract_interface():
 
     print("✅ All expected functions present!")
     return True
+
 
 def test_memory_deployment():
     """Test deployment to in-memory blockchain"""
@@ -92,14 +96,14 @@ def test_memory_deployment():
 
         # Compile contract
         contract_path = Path("contracts/TesseractSimple.vy")
-        with open(contract_path, 'r') as f:
+        with open(contract_path) as f:
             source_code = f.read()
 
-        compiled = compile_code(source_code, output_formats=['bytecode', 'abi'])
+        compiled = compile_code(source_code, output_formats=["bytecode", "abi"])
 
         # Deploy contract
-        contract = w3.eth.contract(abi=compiled['abi'], bytecode=compiled['bytecode'])
-        tx_hash = contract.constructor().transact({'from': deployer})
+        contract = w3.eth.contract(abi=compiled["abi"], bytecode=compiled["bytecode"])
+        tx_hash = contract.constructor().transact({"from": deployer})
         tx_receipt = w3.eth.wait_for_transaction_receipt(tx_hash)
 
         print(f"✅ Contract deployed at: {tx_receipt.contractAddress}")
@@ -107,8 +111,7 @@ def test_memory_deployment():
 
         # Test basic functions
         deployed_contract = w3.eth.contract(
-            address=tx_receipt.contractAddress,
-            abi=compiled['abi']
+            address=tx_receipt.contractAddress, abi=compiled["abi"]
         )
 
         # Check owner
@@ -126,19 +129,24 @@ def test_memory_deployment():
         print("✅ Basic function calls successful!")
 
         # Test transaction buffering
-        tx_id = b'\x01' * 32
+        tx_id = b"\x01" * 32
         origin_rollup = accounts[1]
         target_rollup = accounts[2]
         payload = b"test"
-        dependency_tx_id = b'\x00' * 32
+        dependency_tx_id = b"\x00" * 32
         timestamp = int(time.time()) + 10
 
         # Should fail because deployer is not yet an operator for themselves
         # (This is actually a bug in our test, but let's fix it)
         try:
             tx_hash = deployed_contract.functions.buffer_transaction(
-                tx_id, origin_rollup, target_rollup, payload, dependency_tx_id, timestamp
-            ).transact({'from': deployer})
+                tx_id,
+                origin_rollup,
+                target_rollup,
+                payload,
+                dependency_tx_id,
+                timestamp,
+            ).transact({"from": deployer})
             w3.eth.wait_for_transaction_receipt(tx_hash)
 
             # Check transaction was buffered
@@ -160,6 +168,7 @@ def test_memory_deployment():
         print(f"❌ In-memory deployment failed: {e}")
         return False
 
+
 def main():
     """Run all tests"""
     print("🧪 Tesseract Basic Tests")
@@ -168,7 +177,7 @@ def main():
     tests = [
         ("Contract Compilation", test_compilation),
         ("Contract Interface", test_contract_interface),
-        ("Memory Deployment", test_memory_deployment)
+        ("Memory Deployment", test_memory_deployment),
     ]
 
     results = []
@@ -197,6 +206,7 @@ def main():
     else:
         print("⚠️  Some tests failed. Please fix issues before deployment.")
         return False
+
 
 if __name__ == "__main__":
     main()

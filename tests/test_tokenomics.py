@@ -10,10 +10,10 @@ Tests:
 """
 
 import pytest
-from eth_tester import EthereumTester
-from web3 import Web3
 import vyper
-
+from eth_tester import EthereumTester
+from eth_tester.exceptions import TransactionFailed
+from web3 import Web3
 
 # Constants for testing
 TOTAL_SUPPLY = 1_000_000_000 * 10**18
@@ -75,16 +75,10 @@ def compile_contract(contract_path):
 
 def deploy_contract(w3, compiled, deployer, *args):
     """Deploy a compiled contract."""
-    contract = w3.eth.contract(
-        abi=compiled["abi"],
-        bytecode=compiled["bytecode"]
-    )
+    contract = w3.eth.contract(abi=compiled["abi"], bytecode=compiled["bytecode"])
     tx_hash = contract.constructor(*args).transact({"from": deployer})
     tx_receipt = w3.eth.wait_for_transaction_receipt(tx_hash)
-    return w3.eth.contract(
-        address=tx_receipt.contractAddress,
-        abi=compiled["abi"]
-    )
+    return w3.eth.contract(address=tx_receipt.contractAddress, abi=compiled["abi"])
 
 
 class TestTesseractToken:
@@ -99,8 +93,7 @@ class TestTesseractToken:
     def token(self, w3, token_compiled, deployer, community_wallet, treasury_wallet):
         """Deploy TESS token."""
         return deploy_contract(
-            w3, token_compiled, deployer,
-            community_wallet, treasury_wallet
+            w3, token_compiled, deployer, community_wallet, treasury_wallet
         )
 
     def test_initial_supply(self, token):
@@ -133,14 +126,16 @@ class TestTesseractToken:
         """Test approve and transferFrom."""
         amount = 1000 * 10**18
         token.functions.approve(user1, amount).transact({"from": community_wallet})
-        token.functions.transferFrom(community_wallet, user2, amount).transact({"from": user1})
+        token.functions.transferFrom(community_wallet, user2, amount).transact(
+            {"from": user1}
+        )
         assert token.functions.balanceOf(user2).call() == amount
 
     def test_vesting_schedule_creation(self, token, deployer, user1, w3):
         """Test creating vesting schedule."""
         amount = 1_000_000 * 10**18
         cliff = 365 * 86400  # 1 year
-        vest = 730 * 86400   # 2 years
+        vest = 730 * 86400  # 2 years
 
         token.functions.create_vesting_schedule(
             user1, amount, cliff, vest, True
@@ -159,7 +154,7 @@ class TestTesseractToken:
             user1, amount, cliff, vest, True
         ).transact({"from": deployer})
 
-        with pytest.raises(Exception):
+        with pytest.raises(TransactionFailed):
             token.functions.claim_vested_tokens().transact({"from": user1})
 
 
@@ -177,8 +172,7 @@ class TestTesseractStaking:
     @pytest.fixture
     def token(self, w3, token_compiled, deployer, community_wallet, treasury_wallet):
         return deploy_contract(
-            w3, token_compiled, deployer,
-            community_wallet, treasury_wallet
+            w3, token_compiled, deployer, community_wallet, treasury_wallet
         )
 
     @pytest.fixture
@@ -190,7 +184,9 @@ class TestTesseractStaking:
         stake_amount = 50_000 * 10**18
 
         # Transfer tokens to user
-        token.functions.transfer(user1, stake_amount).transact({"from": community_wallet})
+        token.functions.transfer(user1, stake_amount).transact(
+            {"from": community_wallet}
+        )
 
         # Approve staking
         token.functions.approve(staking.address, stake_amount).transact({"from": user1})
@@ -208,7 +204,9 @@ class TestTesseractStaking:
         stake_amount = 50_000 * 10**18
 
         # Setup stake
-        token.functions.transfer(user1, stake_amount).transact({"from": community_wallet})
+        token.functions.transfer(user1, stake_amount).transact(
+            {"from": community_wallet}
+        )
         token.functions.approve(staking.address, stake_amount).transact({"from": user1})
         staking.functions.stake(stake_amount).transact({"from": user1})
 
@@ -218,7 +216,7 @@ class TestTesseractStaking:
         staking.functions.request_unstake(shares).transact({"from": user1})
 
         # Cannot unstake immediately
-        with pytest.raises(Exception):
+        with pytest.raises(TransactionFailed):
             staking.functions.unstake().transact({"from": user1})
 
 
@@ -233,10 +231,12 @@ class TestFeeCollector:
     def fee_collector(self, w3, fee_collector_compiled, deployer, treasury_wallet):
         # Deploy with placeholder addresses
         return deploy_contract(
-            w3, fee_collector_compiled, deployer,
+            w3,
+            fee_collector_compiled,
+            deployer,
             deployer,  # staking (placeholder)
             deployer,  # relayer registry (placeholder)
-            treasury_wallet
+            treasury_wallet,
         )
 
     def test_fee_rates(self, fee_collector):
@@ -248,7 +248,9 @@ class TestFeeCollector:
 
     def test_update_fee_rates(self, fee_collector, deployer):
         """Test updating fee rates."""
-        fee_collector.functions.set_fee_rates(5500, 3500, 1000).transact({"from": deployer})
+        fee_collector.functions.set_fee_rates(5500, 3500, 1000).transact(
+            {"from": deployer}
+        )
         rates = fee_collector.functions.get_fee_rates().call()
         assert rates[0] == 5500
         assert rates[1] == 3500
@@ -268,8 +270,7 @@ class TestRelayerRegistry:
     @pytest.fixture
     def token(self, w3, token_compiled, deployer, community_wallet, treasury_wallet):
         return deploy_contract(
-            w3, token_compiled, deployer,
-            community_wallet, treasury_wallet
+            w3, token_compiled, deployer, community_wallet, treasury_wallet
         )
 
     @pytest.fixture
@@ -282,8 +283,12 @@ class TestRelayerRegistry:
         chains = [1, 137, 42161]  # ETH, Polygon, Arbitrum
 
         # Transfer and approve
-        token.functions.transfer(user1, stake_amount).transact({"from": community_wallet})
-        token.functions.approve(registry.address, stake_amount).transact({"from": user1})
+        token.functions.transfer(user1, stake_amount).transact(
+            {"from": community_wallet}
+        )
+        token.functions.approve(registry.address, stake_amount).transact(
+            {"from": user1}
+        )
 
         # Register
         registry.functions.register(stake_amount, chains).transact({"from": user1})
@@ -291,7 +296,7 @@ class TestRelayerRegistry:
         # Check registration
         info = registry.functions.get_relayer_info(user1).call()
         assert info[0] == stake_amount  # stake_amount
-        assert info[7] == True  # is_active
+        assert info[7] is True  # is_active
 
     def test_minimum_stake_required(self, token, registry, community_wallet, user1, w3):
         """Test minimum stake requirement."""
@@ -301,22 +306,26 @@ class TestRelayerRegistry:
         token.functions.transfer(user1, low_stake).transact({"from": community_wallet})
         token.functions.approve(registry.address, low_stake).transact({"from": user1})
 
-        with pytest.raises(Exception):
+        with pytest.raises(TransactionFailed):
             registry.functions.register(low_stake, chains).transact({"from": user1})
 
     def test_heartbeat(self, token, registry, community_wallet, user1, w3):
         """Test relayer heartbeat."""
         stake_amount = 50_000 * 10**18
 
-        token.functions.transfer(user1, stake_amount).transact({"from": community_wallet})
-        token.functions.approve(registry.address, stake_amount).transact({"from": user1})
+        token.functions.transfer(user1, stake_amount).transact(
+            {"from": community_wallet}
+        )
+        token.functions.approve(registry.address, stake_amount).transact(
+            {"from": user1}
+        )
         registry.functions.register(stake_amount, [1]).transact({"from": user1})
 
         # Send heartbeat
         registry.functions.heartbeat().transact({"from": user1})
 
         # Should be eligible
-        assert registry.functions.is_eligible(user1).call() == True
+        assert registry.functions.is_eligible(user1).call() is True
 
 
 class TestGovernance:
@@ -333,8 +342,7 @@ class TestGovernance:
     @pytest.fixture
     def token(self, w3, token_compiled, deployer, community_wallet, treasury_wallet):
         return deploy_contract(
-            w3, token_compiled, deployer,
-            community_wallet, treasury_wallet
+            w3, token_compiled, deployer, community_wallet, treasury_wallet
         )
 
     @pytest.fixture
@@ -371,11 +379,13 @@ class TestAtomicSwapFees:
     def test_fee_calculation_preview(self, coordinator, user1):
         """Test fee calculation."""
         amount = 10_000 * 10**18  # 10k tokens
-        fee, has_discount = coordinator.functions.calculate_fee_preview(amount, user1).call()
+        fee, has_discount = coordinator.functions.calculate_fee_preview(
+            amount, user1
+        ).call()
 
         # 0.2% of 10,000 = 20
         assert fee == 20 * 10**18
-        assert has_discount == False
+        assert has_discount is False
 
     def test_set_protocol_fee(self, coordinator, deployer):
         """Test setting protocol fee."""
@@ -385,11 +395,11 @@ class TestAtomicSwapFees:
     def test_fee_bounds(self, coordinator, deployer):
         """Test fee cannot exceed bounds."""
         # Cannot set below 0.1% (10 bps)
-        with pytest.raises(Exception):
+        with pytest.raises(TransactionFailed):
             coordinator.functions.set_protocol_fee(5).transact({"from": deployer})
 
         # Cannot set above 0.3% (30 bps)
-        with pytest.raises(Exception):
+        with pytest.raises(TransactionFailed):
             coordinator.functions.set_protocol_fee(50).transact({"from": deployer})
 
 
