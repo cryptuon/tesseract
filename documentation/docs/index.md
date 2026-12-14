@@ -2,7 +2,7 @@
 
 **Cross-Rollup Atomic Swap Protocol**
 
-Tesseract is a production-ready cross-rollup atomic swap protocol enabling trustless token exchanges across Ethereum L2s. Built with Vyper smart contracts, a high-performance Rust relayer, and comprehensive DeFi security features including MEV protection, flash loan resistance, and atomic swap groups.
+Tesseract is an alpha cross-rollup atomic swap coordination protocol for Ethereum L2s (not production-ready; see the README status). Built with Vyper smart contracts, a high-performance Rust relayer, and comprehensive DeFi security features including MEV protection, flash loan resistance, and atomic swap groups.
 
 ---
 
@@ -89,7 +89,7 @@ uv run python scripts/deploy_simple.py sepolia
 
     ---
 
-    TESS governance token, staking with tiered rewards (5-15% APY based on lock duration), and on-chain governance.
+    Draft TESS token, staking and governance contracts (design only; not deployed; any token is decided by community consensus, and no yield is promised).
 
 </div>
 

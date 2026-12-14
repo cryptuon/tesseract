@@ -205,7 +205,7 @@ Tesseract uses a native governance token, **TESS**, alongside the protocol:
 
 - **Governance**: TESS holders vote on protocol parameters via `TesseractGovernor.vy`
 - **Fee discounts**: Stakers receive up to 50% reduction on protocol fees
-- **Staking rewards**: 5-15% APY based on lock duration (longer locks earn higher tiers)
+- **Staking rewards**: design only; yield figures withdrawn. Any token is decided by community consensus.
 
 Staking is implemented in `TesseractStaking.vy`; fee collection and distribution in `FeeCollector.vy`. See the [Smart Contract API](../api/contract-api.md) for entry points.
 

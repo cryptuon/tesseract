@@ -94,11 +94,9 @@ uv run python scripts/deploy_simple.py sepolia
 - Not functional end-to-end yet: event topics and the `resolve_dependency` selector are placeholders ([#7](https://github.com/cryptuon/tesseract/issues/7))
 - Terraform for an AWS deployment is included but has not been used for a live deployment
 
-### Tokenomics & Governance
-- **TESS Token**: Governance and fee discount token
-- **Staking Rewards**: 5-15% APY based on lock duration
-- **Fee Discounts**: Up to 50% fee reduction for stakers
-- **On-Chain Governance**: Proposal and voting system
+### Tokenomics & Governance (design only)
+Design-only contracts, not deployed or audited. Any token, its parameters and whether to deploy it at all are decided by community consensus under the [Cryptuon Research charter](https://github.com/orgs/cryptuon/discussions); no yield or return is promised.
+- **TESS token, staking, fee discounts and governor**: draft contracts exist in the repo; the earlier staking-yield figures are withdrawn
 
 ### Multi-Network Support
 - **Ethereum** (Mainnet / Sepolia)
