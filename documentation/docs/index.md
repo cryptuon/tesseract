@@ -85,11 +85,11 @@ uv run python scripts/deploy_simple.py sepolia
 
     Configurable coordination windows (5-300 seconds) ensure predictable transaction timing.
 
--   :material-coin:{ .lg .middle } **Tokenomics & Governance**
+-   :material-coin:{ .lg .middle } **Token design withdrawn**
 
     ---
 
-    Draft TESS token, staking and governance contracts (design only; not deployed; any token is decided by community consensus, and no yield is promised).
+    The earlier TESS token design has been withdrawn. Any future token is for the community to decide by consensus, and would be earned through contribution, never sold. See the [notice](https://tesseract.cryptuon.com/tokenomics).
 
 </div>
 
@@ -103,8 +103,8 @@ Tesseract uses a **buffer-resolve-execute** pattern, backed by 7 Vyper contracts
 |----------|------|---------|
 | `TesseractBuffer.vy` | 12,578 bytes | Core transaction buffering with DeFi security |
 | `AtomicSwapCoordinator.vy` | 8,332 bytes | Order book and swap coordination |
-| `TesseractToken.vy` | 4,521 bytes | TESS governance token (ERC-20) |
-| `TesseractStaking.vy` | 6,890 bytes | Staking with tiered rewards |
+| `TesseractToken.vy` | 4,521 bytes | Draft ERC-20 (research code, token design withdrawn) |
+| `TesseractStaking.vy` | 6,890 bytes | Draft staking contract (research code, token design withdrawn) |
 | `FeeCollector.vy` | 3,245 bytes | Protocol fee collection and distribution |
 | `RelayerRegistry.vy` | 4,112 bytes | Relayer bonding and management |
 | `TesseractGovernor.vy` | 5,678 bytes | On-chain governance |

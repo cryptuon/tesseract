@@ -94,9 +94,9 @@ uv run python scripts/deploy_simple.py sepolia
 - Not functional end-to-end yet: event topics and the `resolve_dependency` selector are placeholders ([#7](https://github.com/cryptuon/tesseract/issues/7))
 - Terraform for an AWS deployment is included but has not been used for a live deployment
 
-### Tokenomics & Governance (design only)
-Design-only contracts, not deployed or audited. Any token, its parameters and whether to deploy it at all are decided by community consensus under the [Cryptuon Research charter](https://github.com/orgs/cryptuon/discussions); no yield or return is promised.
-- **TESS token, staking, fee discounts and governor**: draft contracts exist in the repo; the earlier staking-yield figures are withdrawn
+### Token design (withdrawn)
+The earlier token design for Tesseract (TESS allocations, staking returns and holder fee discounts) has been withdrawn. Whether Tesseract ever has a token is for the community to decide by consensus, once it is ready for mainnet. Any token would be earned through contribution or protocol work and never sold, with no team, advisor or investor allocation, and the maintainer bound by the same rules as every contributor. Cryptuon Research is community-driven, with no company or legal entity behind it; a DAO will be formed as the community grows. See the [notice](https://tesseract.cryptuon.com/tokenomics).
+- Draft token, staking, fee and governor contracts remain in `contracts/` as unaudited research code. They are not deployed and are not a token plan. Relayer bonding with slashing may stay as a design idea for securing the protocol, with no returns for token holders.
 
 ### Multi-Network Support
 - **Ethereum** (Mainnet / Sepolia)
@@ -131,7 +131,7 @@ Design-only contracts, not deployed or audited. Any token, its parameters and wh
 │  ┌──────────────────────────────────┼──────────────────────────────────┐    │
 │  │                    Smart Contracts (Vyper)                          │    │
 │  │  ┌─────────────────┐  ┌─────────────────┐  ┌─────────────────────┐  │    │
-│  │  │ TesseractBuffer │  │ SwapCoordinator │  │    Tokenomics       │  │    │
+│  │  │ TesseractBuffer │  │ SwapCoordinator │  │  Draft (withdrawn)  │  │    │
 │  │  │ • Buffer TX     │  │ • Create Order  │  │ • TESS Token        │  │    │
 │  │  │ • Commit-Reveal │  │ • Fill Order    │  │ • Staking           │  │    │
 │  │  │ • Swap Groups   │  │ • Slippage      │  │ • Fee Collector     │  │    │
@@ -147,8 +147,8 @@ Design-only contracts, not deployed or audited. Any token, its parameters and wh
 |----------|------|---------|
 | `TesseractBuffer.vy` | 12,363 bytes | Core transaction buffering, commit-reveal, swap groups |
 | `AtomicSwapCoordinator.vy` | 8,271 bytes | Order book and swap coordination |
-| `TesseractToken.vy` | 7,689 bytes | TESS governance token (ERC-20) |
-| `TesseractStaking.vy` | 7,610 bytes | Staking with tiered rewards |
+| `TesseractToken.vy` | 7,689 bytes | Draft ERC-20 (research code, token design withdrawn) |
+| `TesseractStaking.vy` | 7,610 bytes | Draft staking contract (research code, token design withdrawn) |
 | `FeeCollector.vy` | 6,706 bytes | Protocol fee collection and distribution |
 | `RelayerRegistry.vy` | 9,065 bytes | Relayer bonding and management |
 | `TesseractGovernor.vy` | 6,635 bytes | On-chain governance |

@@ -199,15 +199,11 @@ The simpler `TesseractSimple.vy` reference contract is lighter — useful for le
 
 ---
 
-## TESS Token & Staking
+## Token design (withdrawn)
 
-Tesseract uses a native governance token, **TESS**, alongside the protocol:
+The earlier token design for Tesseract (TESS allocations, staking returns and holder fee discounts) has been withdrawn. Whether Tesseract ever has a token is for the community to decide by consensus, once it is ready for mainnet. Any token would be earned through contribution or protocol work and never sold, with no team, advisor or investor allocation, and the maintainer bound by the same rules as every contributor. Cryptuon Research is community-driven, with no company or legal entity behind it; a DAO will be formed as the community grows.
 
-- **Governance**: TESS holders vote on protocol parameters via `TesseractGovernor.vy`
-- **Fee discounts**: Stakers receive up to 50% reduction on protocol fees
-- **Staking rewards**: design only; yield figures withdrawn. Any token is decided by community consensus.
-
-Staking is implemented in `TesseractStaking.vy`; fee collection and distribution in `FeeCollector.vy`. See the [Smart Contract API](../api/contract-api.md) for entry points.
+Draft contracts (`TesseractToken.vy`, `TesseractStaking.vy`, `FeeCollector.vy`, `TesseractGovernor.vy`) remain in the repo as unaudited research code; they are not deployed and are not a token plan. Relayer bonding with slashing for missed resolutions may stay as a design idea for securing the protocol, with no returns for token holders. See the [notice](https://tesseract.cryptuon.com/tokenomics).
 
 ---
 

@@ -7,8 +7,8 @@ This guide covers deploying the Tesseract protocol (7 Vyper smart contracts) and
 ### Contracts to Deploy
 1. `TesseractBuffer.vy` - Core transaction buffering
 2. `AtomicSwapCoordinator.vy` - Swap order book
-3. `TesseractToken.vy` - TESS governance token
-4. `TesseractStaking.vy` - Staking with rewards
+3. `TesseractToken.vy` - Draft ERC-20 (token design withdrawn)
+4. `TesseractStaking.vy` - Draft staking contract (token design withdrawn)
 5. `FeeCollector.vy` - Protocol fee collection
 6. `RelayerRegistry.vy` - Relayer management
 7. `TesseractGovernor.vy` - On-chain governance

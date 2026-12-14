@@ -19,7 +19,7 @@ This document is grounded in the mechanics that already exist in the repo: a thr
 - **Staged mainnet launch on Base ↔ Optimism** with conservative per-swap and per-group value caps, lifted as confidence accrues.
 - **Add Arbitrum** as the third supported mainnet chain, enabling three-way atomic swap groups (A ↔ B ↔ C).
 - **Agent/intent-facing SDK**: a typed client (Rust + TypeScript) that lets agents and solvers express intents as swap groups without hand-rolling commit-reveal.
-- **Relayer registry economics**: TESS-bonded relayers with slashing for missed resolutions; make the relayer set permissionless-to-join.
+- **Relayer registry economics** (design idea; any token is for the community to decide): bonded relayers with slashing for missed resolutions; make the relayer set permissionless-to-join.
 - **Gas & latency benchmarking suite**: publish real per-swap-group cost and settlement-latency numbers per L2 pair.
 
 ## Long-term milestones

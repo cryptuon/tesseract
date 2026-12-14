@@ -128,7 +128,7 @@ paginate: true
 
 ### Revenue Streams
 - **Partnerships**: Collaborations with established blockchain networks and startups to integrate the model.
-- **DCP tokenomics**: Potential for the DCP to become a public utility with long term tokenomics. 
+- **Token (withdrawn)**: an earlier token idea is withdrawn; any future token is for the community to decide by consensus and would be earned through contribution, never sold.
 
 ---
 
