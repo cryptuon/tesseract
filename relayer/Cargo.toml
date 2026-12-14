@@ -14,12 +14,8 @@ keywords = ["ethereum", "cross-chain", "rollup", "atomic-swap", "relayer"]
 # Async runtime
 tokio = { version = "1.35", features = ["full", "tracing"] }
 
-# Ethereum interaction - using alloy (modern replacement for ethers-rs)
-alloy = { version = "0.1", features = ["full"] }
-alloy-primitives = "0.7"
-alloy-sol-types = "0.7"
-
-# Legacy ethers for broader compatibility (will migrate to alloy fully)
+# Ethereum interaction. ethers-rs is deprecated upstream; migrating to alloy is
+# tracked in the issue tracker. (alloy 0.1 was declared here but never used.)
 ethers = { version = "2.0", features = ["ws", "rustls", "abigen"] }
 
 # Database

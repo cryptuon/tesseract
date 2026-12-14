@@ -4,7 +4,6 @@
 
 use crate::error::{RelayerError, RelayerResult};
 
-use ethers::abi::{Abi, Event, RawLog};
 use ethers::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::str::FromStr;
@@ -274,15 +273,17 @@ impl EventParser {
         let tx_hash = log.transaction_hash.unwrap_or_default();
 
         // Parse indexed parameters from topics
-        let tx_id: [u8; 32] = log.topics.get(1)
-            .map(|t| t.0)
-            .unwrap_or_default();
+        let tx_id: [u8; 32] = log.topics.get(1).map(|t| t.0).unwrap_or_default();
 
-        let origin_rollup = log.topics.get(2)
+        let origin_rollup = log
+            .topics
+            .get(2)
             .map(|t| Address::from_slice(&t.0[12..32]))
             .unwrap_or_default();
 
-        let target_rollup = log.topics.get(3)
+        let target_rollup = log
+            .topics
+            .get(3)
             .map(|t| Address::from_slice(&t.0[12..32]))
             .unwrap_or_default();
 

@@ -5,7 +5,7 @@ use crate::coordination::dependency::PendingTransaction;
 use crate::error::{RelayerError, RelayerResult};
 use crate::events::ContractEvent;
 
-use chrono::{DateTime, Utc};
+use chrono::Utc;
 use sqlx::postgres::{PgPool, PgPoolOptions};
 use sqlx::Row;
 use tracing::{debug, info};
@@ -23,7 +23,7 @@ impl StateManager {
             .min_connections(config.min_connections)
             .connect(&config.url)
             .await
-            .map_err(|e| RelayerError::Database(e))?;
+            .map_err(RelayerError::Database)?;
 
         Ok(Self { pool })
     }
@@ -121,20 +121,20 @@ impl StateManager {
         sqlx::query("SELECT 1")
             .execute(&self.pool)
             .await
-            .map_err(|e| RelayerError::Database(e))?;
+            .map_err(RelayerError::Database)?;
         Ok(())
     }
 
     /// Get block checkpoint for a chain
     pub async fn get_checkpoint(&self, chain_id: u64) -> RelayerResult<u64> {
-        let row = sqlx::query(
-            "SELECT block_number FROM chain_checkpoints WHERE chain_id = $1",
-        )
-        .bind(chain_id as i64)
-        .fetch_optional(&self.pool)
-        .await?;
+        let row = sqlx::query("SELECT block_number FROM chain_checkpoints WHERE chain_id = $1")
+            .bind(chain_id as i64)
+            .fetch_optional(&self.pool)
+            .await?;
 
-        Ok(row.map(|r| r.get::<i64, _>("block_number") as u64).unwrap_or(0))
+        Ok(row
+            .map(|r| r.get::<i64, _>("block_number") as u64)
+            .unwrap_or(0))
     }
 
     /// Save block checkpoint for a chain
@@ -152,14 +152,17 @@ impl StateManager {
         .execute(&self.pool)
         .await?;
 
-        debug!("Saved checkpoint for chain {}: block {}", chain_id, block_number);
+        debug!(
+            "Saved checkpoint for chain {}: block {}",
+            chain_id, block_number
+        );
         Ok(())
     }
 
     /// Store a contract event
     pub async fn store_event(&self, event: &ContractEvent) -> RelayerResult<()> {
-        let event_data = serde_json::to_value(event)
-            .map_err(|e| RelayerError::Internal(e.to_string()))?;
+        let event_data =
+            serde_json::to_value(event).map_err(|e| RelayerError::Internal(e.to_string()))?;
 
         let (chain_id, block_number, tx_hash) = match event {
             ContractEvent::TransactionBuffered {
@@ -202,7 +205,9 @@ impl StateManager {
     pub async fn store_pending_transaction(&self, tx: &PendingTransaction) -> RelayerResult<()> {
         let state_str = match tx.state {
             crate::coordination::dependency::TransactionState::Buffered => "buffered",
-            crate::coordination::dependency::TransactionState::DependencyPending => "dependency_pending",
+            crate::coordination::dependency::TransactionState::DependencyPending => {
+                "dependency_pending"
+            }
             crate::coordination::dependency::TransactionState::Ready => "ready",
             crate::coordination::dependency::TransactionState::Submitted => "submitted",
             crate::coordination::dependency::TransactionState::Finalized => "finalized",

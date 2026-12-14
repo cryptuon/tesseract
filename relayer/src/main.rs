@@ -2,6 +2,12 @@
 //!
 //! This relayer monitors TesseractBuffer contracts across multiple chains and
 //! coordinates atomic transaction execution for cross-chain swaps.
+//!
+//! Status: scaffold. Event decoding and the resolve_dependency call encoding
+//! still use placeholder topics/selectors, so many helpers below are not wired
+//! into the main loop yet. `dead_code` is allowed crate-wide until that wiring
+//! lands; remove this allow as part of that work.
+#![allow(dead_code)]
 
 use anyhow::Result;
 use std::sync::Arc;
@@ -82,15 +88,13 @@ async fn main() -> Result<()> {
     });
 
     // Start metrics server
-    let metrics_handle = if let Some(server) = metrics_server {
-        Some(tokio::spawn(async move {
+    let metrics_handle = metrics_server.map(|server| {
+        tokio::spawn(async move {
             if let Err(e) = server.run().await {
                 error!("Metrics server error: {}", e);
             }
-        }))
-    } else {
-        None
-    };
+        })
+    });
 
     // Start chain listeners
     let listener_handle = tokio::spawn({
@@ -140,7 +144,10 @@ async fn main() -> Result<()> {
     });
 
     info!("Tesseract Relayer is running");
-    info!("API server: http://{}:{}", settings.api.host, settings.api.port);
+    info!(
+        "API server: http://{}:{}",
+        settings.api.host, settings.api.port
+    );
     if settings.metrics.enabled {
         info!("Metrics: http://0.0.0.0:{}/metrics", settings.metrics.port);
     }
@@ -170,9 +177,8 @@ async fn main() -> Result<()> {
 fn init_logging() {
     use tracing_subscriber::{fmt, prelude::*, EnvFilter};
 
-    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| {
-        EnvFilter::new("info,tesseract_relayer=debug,sqlx=warn,hyper=warn")
-    });
+    let filter = EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| EnvFilter::new("info,tesseract_relayer=debug,sqlx=warn,hyper=warn"));
 
     tracing_subscriber::registry()
         .with(filter)

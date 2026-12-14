@@ -14,15 +14,15 @@ pub use finality::FinalityTracker;
 pub use listener::ChainListener;
 pub use provider::{ChainProvider, GasPrice};
 
-use crate::config::{ChainConfig, Settings};
+use crate::config::Settings;
 use crate::error::{RelayerError, RelayerResult};
 use crate::events::ContractEvent;
 use crate::state::StateManager;
 
 use dashmap::DashMap;
 use std::sync::Arc;
-use tokio::sync::{broadcast, mpsc, RwLock};
-use tracing::{debug, error, info, warn};
+use tokio::sync::{broadcast, RwLock};
+use tracing::{error, info, warn};
 
 /// Manages connections to all configured chains
 pub struct ChainManager {

@@ -10,8 +10,7 @@ use crate::error::{RelayerError, RelayerResult};
 
 use dashmap::DashMap;
 use ethers::prelude::*;
-use ethers::types::{Address, U256};
-use std::sync::Arc;
+use ethers::types::Address;
 use tokio::sync::Mutex;
 use tracing::{debug, warn};
 
@@ -43,11 +42,7 @@ impl NonceManager {
     }
 
     /// Initialize nonce for a chain
-    pub async fn init_chain(
-        &self,
-        chain_id: u64,
-        provider: &ChainProvider,
-    ) -> RelayerResult<()> {
+    pub async fn init_chain(&self, chain_id: u64, provider: &ChainProvider) -> RelayerResult<()> {
         let on_chain_nonce = self.fetch_nonce(provider).await?;
 
         let state = ChainNonceState {
@@ -67,13 +62,10 @@ impl NonceManager {
 
     /// Get the next nonce for a chain
     pub async fn get_nonce(&self, chain_id: u64) -> RelayerResult<u64> {
-        let state = self
-            .chain_state
-            .get(&chain_id)
-            .ok_or(RelayerError::Nonce {
-                chain_id,
-                message: "Chain not initialized".to_string(),
-            })?;
+        let state = self.chain_state.get(&chain_id).ok_or(RelayerError::Nonce {
+            chain_id,
+            message: "Chain not initialized".to_string(),
+        })?;
 
         let mut state = state.lock().await;
         let nonce = state.current;
@@ -90,13 +82,10 @@ impl NonceManager {
         nonce: u64,
         tx_hash: &str,
     ) -> RelayerResult<()> {
-        let state = self
-            .chain_state
-            .get(&chain_id)
-            .ok_or(RelayerError::Nonce {
-                chain_id,
-                message: "Chain not initialized".to_string(),
-            })?;
+        let state = self.chain_state.get(&chain_id).ok_or(RelayerError::Nonce {
+            chain_id,
+            message: "Chain not initialized".to_string(),
+        })?;
 
         let state = state.lock().await;
         state.pending.insert(nonce, tx_hash.to_string());
@@ -104,18 +93,11 @@ impl NonceManager {
     }
 
     /// Confirm a nonce (transaction mined)
-    pub async fn confirm_nonce(
-        &self,
-        chain_id: u64,
-        nonce: u64,
-    ) -> RelayerResult<()> {
-        let state = self
-            .chain_state
-            .get(&chain_id)
-            .ok_or(RelayerError::Nonce {
-                chain_id,
-                message: "Chain not initialized".to_string(),
-            })?;
+    pub async fn confirm_nonce(&self, chain_id: u64, nonce: u64) -> RelayerResult<()> {
+        let state = self.chain_state.get(&chain_id).ok_or(RelayerError::Nonce {
+            chain_id,
+            message: "Chain not initialized".to_string(),
+        })?;
 
         let mut state = state.lock().await;
         state.pending.remove(&nonce);
@@ -126,18 +108,11 @@ impl NonceManager {
     }
 
     /// Release a nonce (transaction failed, can be reused)
-    pub async fn release_nonce(
-        &self,
-        chain_id: u64,
-        nonce: u64,
-    ) -> RelayerResult<()> {
-        let state = self
-            .chain_state
-            .get(&chain_id)
-            .ok_or(RelayerError::Nonce {
-                chain_id,
-                message: "Chain not initialized".to_string(),
-            })?;
+    pub async fn release_nonce(&self, chain_id: u64, nonce: u64) -> RelayerResult<()> {
+        let state = self.chain_state.get(&chain_id).ok_or(RelayerError::Nonce {
+            chain_id,
+            message: "Chain not initialized".to_string(),
+        })?;
 
         let mut state = state.lock().await;
         state.pending.remove(&nonce);
@@ -153,13 +128,10 @@ impl NonceManager {
     pub async fn sync(&self, chain_id: u64, provider: &ChainProvider) -> RelayerResult<()> {
         let on_chain_nonce = self.fetch_nonce(provider).await?;
 
-        let state = self
-            .chain_state
-            .get(&chain_id)
-            .ok_or(RelayerError::Nonce {
-                chain_id,
-                message: "Chain not initialized".to_string(),
-            })?;
+        let state = self.chain_state.get(&chain_id).ok_or(RelayerError::Nonce {
+            chain_id,
+            message: "Chain not initialized".to_string(),
+        })?;
 
         let mut state = state.lock().await;
 
@@ -200,15 +172,12 @@ impl NonceManager {
         &self,
         chain_id: u64,
         max_pending_blocks: u64,
-        current_block: u64,
+        _current_block: u64,
     ) -> RelayerResult<Vec<(u64, String)>> {
-        let state = self
-            .chain_state
-            .get(&chain_id)
-            .ok_or(RelayerError::Nonce {
-                chain_id,
-                message: "Chain not initialized".to_string(),
-            })?;
+        let state = self.chain_state.get(&chain_id).ok_or(RelayerError::Nonce {
+            chain_id,
+            message: "Chain not initialized".to_string(),
+        })?;
 
         let state = state.lock().await;
 
@@ -242,7 +211,7 @@ impl NonceManager {
     pub async fn pending_count(&self, chain_id: u64) -> usize {
         self.chain_state
             .get(&chain_id)
-            .map(|s| {
+            .map(|_s| {
                 // Can't await in map, so use blocking
                 0 // Simplified - in production we'd use proper async
             })

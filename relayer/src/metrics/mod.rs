@@ -12,8 +12,8 @@ use crate::events::ContractEvent;
 use axum::{routing::get, Router};
 use lazy_static::lazy_static;
 use prometheus::{
-    register_counter_vec, register_gauge_vec, register_histogram_vec,
-    CounterVec, Encoder, GaugeVec, HistogramVec, TextEncoder,
+    register_counter_vec, register_gauge_vec, register_histogram_vec, CounterVec, Encoder,
+    GaugeVec, HistogramVec, TextEncoder,
 };
 use std::net::SocketAddr;
 use tracing::info;
@@ -182,9 +182,7 @@ pub fn record_tx_finalized(chain_id: u64) {
 }
 
 pub fn record_tx_failed(chain_id: u64) {
-    TX_FAILED
-        .with_label_values(&[&chain_id.to_string()])
-        .inc();
+    TX_FAILED.with_label_values(&[&chain_id.to_string()]).inc();
 }
 
 pub fn record_tx_latency(chain_id: u64, latency_secs: f64) {
@@ -194,9 +192,7 @@ pub fn record_tx_latency(chain_id: u64, latency_secs: f64) {
 }
 
 pub fn record_swap_fill(chain_id: u64) {
-    SWAP_FILLS
-        .with_label_values(&[&chain_id.to_string()])
-        .inc();
+    SWAP_FILLS.with_label_values(&[&chain_id.to_string()]).inc();
 }
 
 pub fn record_contract_paused(chain_id: u64) {

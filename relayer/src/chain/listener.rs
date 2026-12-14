@@ -82,7 +82,7 @@ impl ChainListener {
             .map_err(|e| RelayerError::Config(format!("Invalid contract address: {}", e)))?;
 
         // Create event filter
-        let filter = Filter::new()
+        let _filter = Filter::new()
             .address(contract_address)
             .from_block(BlockNumber::Latest);
 
@@ -170,10 +170,7 @@ impl ChainListener {
     async fn process_log(&self, log: Log) -> RelayerResult<()> {
         let event = self.event_parser.parse_log(&log)?;
 
-        debug!(
-            "Chain {} event: {:?}",
-            self.config.chain_id, event
-        );
+        debug!("Chain {} event: {:?}", self.config.chain_id, event);
 
         // Record metric
         crate::metrics::record_event(self.config.chain_id, &event);

@@ -14,7 +14,7 @@ use ethers::types::transaction::eip2718::TypedTransaction;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::time::timeout;
-use tracing::{debug, error, info, warn};
+use tracing::{error, info, warn};
 
 /// Transaction sender with comprehensive retry and error handling
 pub struct TransactionSender {
@@ -43,7 +43,10 @@ impl TransactionSender {
         let wallet = Self::load_wallet().await?;
         let wallet_address = wallet.address();
 
-        info!("Transaction sender initialized with wallet: {:?}", wallet_address);
+        info!(
+            "Transaction sender initialized with wallet: {:?}",
+            wallet_address
+        );
 
         let nonce_manager = Arc::new(NonceManager::new(wallet_address));
 
@@ -83,10 +86,7 @@ impl TransactionSender {
     }
 
     /// Submit a resolve_dependency transaction
-    pub async fn submit_resolve(
-        &self,
-        pending_tx: &PendingTransaction,
-    ) -> RelayerResult<H256> {
+    pub async fn submit_resolve(&self, pending_tx: &PendingTransaction) -> RelayerResult<H256> {
         let chain_id = pending_tx.target_chain;
         let provider = self.chain_manager.get_provider(chain_id)?;
 
@@ -98,13 +98,8 @@ impl TransactionSender {
         let gas_price = self.gas_estimator.get_gas_price(&provider).await?;
 
         // Build transaction
-        let tx = self.build_resolve_tx(
-            &provider,
-            &pending_tx.tx_id,
-            nonce,
-            gas_limit,
-            &gas_price,
-        )?;
+        let tx =
+            self.build_resolve_tx(&provider, &pending_tx.tx_id, nonce, gas_limit, &gas_price)?;
 
         // Sign and send with retry
         let tx_hash = self.send_with_retry(chain_id, tx, nonce).await?;
@@ -115,11 +110,7 @@ impl TransactionSender {
             .await?;
 
         self.state_manager
-            .record_submission(
-                &pending_tx.tx_id,
-                chain_id,
-                &format!("{:?}", tx_hash),
-            )
+            .record_submission(&pending_tx.tx_id, chain_id, &format!("{:?}", tx_hash))
             .await?;
 
         crate::metrics::record_tx_submitted(chain_id);
@@ -156,7 +147,7 @@ impl TransactionSender {
         let typed_tx = match gas_price {
             GasPrice::Legacy(price) => {
                 tx = tx.gas_price(*price);
-                TypedTransaction::Legacy(tx.into())
+                TypedTransaction::Legacy(tx)
             }
             GasPrice::Eip1559 {
                 max_fee_per_gas,
@@ -263,9 +254,7 @@ impl TransactionSender {
         // Release nonce on failure
         self.nonce_manager.release_nonce(chain_id, nonce).await?;
 
-        Err(last_error.unwrap_or(RelayerError::Transaction(
-            "Unknown error".to_string(),
-        )))
+        Err(last_error.unwrap_or(RelayerError::Transaction("Unknown error".to_string())))
     }
 
     /// Speed up a stuck transaction
@@ -316,7 +305,7 @@ impl TransactionSender {
                     new_tx = new_tx.gas(gas);
                 }
                 new_tx = new_tx.gas_price(*price);
-                Ok(TypedTransaction::Legacy(new_tx.into()))
+                Ok(TypedTransaction::Legacy(new_tx))
             }
             GasPrice::Eip1559 {
                 max_fee_per_gas,

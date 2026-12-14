@@ -98,8 +98,8 @@ impl Settings {
         // Substitute environment variables
         let config_str = substitute_env_vars(&config_str);
 
-        let settings: Settings = toml::from_str(&config_str)
-            .with_context(|| "Failed to parse configuration")?;
+        let settings: Settings =
+            toml::from_str(&config_str).with_context(|| "Failed to parse configuration")?;
 
         settings.validate()?;
 
@@ -137,10 +137,7 @@ impl Settings {
 
     /// Get list of enabled chains
     pub fn enabled_chains(&self) -> Vec<(&String, &ChainConfig)> {
-        self.chains
-            .iter()
-            .filter(|(_, c)| c.enabled)
-            .collect()
+        self.chains.iter().filter(|(_, c)| c.enabled).collect()
     }
 
     /// Get chain config by chain ID
@@ -172,6 +169,9 @@ mod tests {
         env::set_var("TEST_VAR", "test_value");
         let input = "url = \"https://api.example.com/${TEST_VAR}/endpoint\"";
         let result = substitute_env_vars(input);
-        assert_eq!(result, "url = \"https://api.example.com/test_value/endpoint\"");
+        assert_eq!(
+            result,
+            "url = \"https://api.example.com/test_value/endpoint\""
+        );
     }
 }

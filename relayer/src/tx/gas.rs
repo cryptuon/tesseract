@@ -1,8 +1,7 @@
 //! Gas estimation and optimization for different chain types
 
 use crate::chain::{ChainProvider, GasPrice};
-use crate::config::GasPriceStrategy;
-use crate::error::{RelayerError, RelayerResult};
+use crate::error::RelayerResult;
 
 use ethers::types::U256;
 use tracing::debug;
@@ -25,7 +24,7 @@ impl GasEstimator {
     }
 
     /// Estimate gas for a resolve_dependency call
-    pub async fn estimate_resolve_gas(&self, provider: &ChainProvider) -> RelayerResult<U256> {
+    pub async fn estimate_resolve_gas(&self, _provider: &ChainProvider) -> RelayerResult<U256> {
         // Base gas for resolve_dependency is around 50-100k
         // We add a buffer for safety
         let base_gas = U256::from(100_000);
@@ -57,16 +56,18 @@ impl GasEstimator {
             }
         };
 
-        debug!("Gas price for chain {}: {:?}", provider.chain_id(), buffered);
+        debug!(
+            "Gas price for chain {}: {:?}",
+            provider.chain_id(),
+            buffered
+        );
         Ok(buffered)
     }
 
     /// Calculate speed-up gas price for stuck transaction
     pub fn speed_up_gas_price(&self, current: &GasPrice, factor: u64) -> GasPrice {
         match current {
-            GasPrice::Legacy(price) => {
-                GasPrice::Legacy(*price * factor / 100)
-            }
+            GasPrice::Legacy(price) => GasPrice::Legacy(*price * factor / 100),
             GasPrice::Eip1559 {
                 max_fee_per_gas,
                 max_priority_fee_per_gas,
@@ -81,7 +82,9 @@ impl GasEstimator {
     pub fn calculate_cost(gas_limit: U256, gas_price: &GasPrice) -> U256 {
         match gas_price {
             GasPrice::Legacy(price) => gas_limit * *price,
-            GasPrice::Eip1559 { max_fee_per_gas, .. } => gas_limit * *max_fee_per_gas,
+            GasPrice::Eip1559 {
+                max_fee_per_gas, ..
+            } => gas_limit * *max_fee_per_gas,
         }
     }
 }

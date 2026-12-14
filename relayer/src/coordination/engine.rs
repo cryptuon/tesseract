@@ -3,7 +3,7 @@
 use super::dependency::{DependencyGraph, PendingTransaction, TransactionState};
 use crate::chain::ChainManager;
 use crate::config::RelayerConfig;
-use crate::error::{RelayerError, RelayerResult};
+use crate::error::RelayerResult;
 use crate::events::ContractEvent;
 use crate::state::StateManager;
 use crate::tx::TransactionSender;
@@ -37,11 +37,10 @@ impl CoordinationEngine {
         config: RelayerConfig,
     ) -> RelayerResult<Self> {
         let dependency_graph = Arc::new(DependencyGraph::new());
-        let tx_sender = Arc::new(TransactionSender::new(
-            chain_manager.clone(),
-            state_manager.clone(),
-            config.clone(),
-        ).await?);
+        let tx_sender = Arc::new(
+            TransactionSender::new(chain_manager.clone(), state_manager.clone(), config.clone())
+                .await?,
+        );
 
         // Load pending transactions from database
         let pending = state_manager.get_pending_transactions().await?;
@@ -126,7 +125,9 @@ impl CoordinationEngine {
                 .await?;
             }
 
-            ContractEvent::TransactionReady { chain_id, tx_id, .. } => {
+            ContractEvent::TransactionReady {
+                chain_id, tx_id, ..
+            } => {
                 self.handle_transaction_ready(chain_id, tx_id).await?;
             }
 
@@ -136,7 +137,8 @@ impl CoordinationEngine {
                 dependency_id,
                 ..
             } => {
-                self.handle_dependency_resolved(chain_id, tx_id, dependency_id).await?;
+                self.handle_dependency_resolved(chain_id, tx_id, dependency_id)
+                    .await?;
             }
 
             ContractEvent::TransactionExecuted { tx_id, .. } => {
@@ -189,7 +191,7 @@ impl CoordinationEngine {
         &self,
         origin_chain: u64,
         tx_id: [u8; 32],
-        origin_rollup: ethers::types::Address,
+        _origin_rollup: ethers::types::Address,
         target_rollup: ethers::types::Address,
         timestamp: u64,
     ) -> RelayerResult<()> {
@@ -213,19 +215,19 @@ impl CoordinationEngine {
             created_at: timestamp,
         };
 
-        self.dependency_graph.add_transaction(pending_tx.clone()).await;
-        self.state_manager.store_pending_transaction(&pending_tx).await?;
+        self.dependency_graph
+            .add_transaction(pending_tx.clone())
+            .await;
+        self.state_manager
+            .store_pending_transaction(&pending_tx)
+            .await?;
 
         crate::metrics::record_transaction_buffered(origin_chain);
         Ok(())
     }
 
     /// Handle transaction marked ready
-    async fn handle_transaction_ready(
-        &self,
-        chain_id: u64,
-        tx_id: [u8; 32],
-    ) -> RelayerResult<()> {
+    async fn handle_transaction_ready(&self, chain_id: u64, tx_id: [u8; 32]) -> RelayerResult<()> {
         info!(
             "Transaction ready: {} on chain {}",
             hex::encode(tx_id),

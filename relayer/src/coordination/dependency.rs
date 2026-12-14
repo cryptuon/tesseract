@@ -127,9 +127,7 @@ impl DependencyGraph {
             .read()
             .await
             .values()
-            .filter(|tx| {
-                tx.target_chain == target_chain && tx.state == TransactionState::Ready
-            })
+            .filter(|tx| tx.target_chain == target_chain && tx.state == TransactionState::Ready)
             .cloned()
             .collect()
     }

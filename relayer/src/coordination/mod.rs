@@ -9,5 +9,5 @@
 pub mod dependency;
 pub mod engine;
 
-pub use dependency::{DependencyGraph, PendingTransaction, TransactionState};
+pub use dependency::PendingTransaction;
 pub use engine::CoordinationEngine;

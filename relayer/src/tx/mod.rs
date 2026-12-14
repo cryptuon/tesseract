@@ -4,6 +4,4 @@ mod gas;
 mod nonce;
 mod sender;
 
-pub use gas::GasEstimator;
-pub use nonce::NonceManager;
 pub use sender::TransactionSender;

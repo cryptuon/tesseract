@@ -32,11 +32,7 @@ pub struct FinalityTracker {
 
 impl FinalityTracker {
     /// Create a new finality tracker
-    pub fn new(
-        chain_id: u64,
-        confirmation_blocks: u64,
-        provider: Arc<ChainProvider>,
-    ) -> Self {
+    pub fn new(chain_id: u64, confirmation_blocks: u64, provider: Arc<ChainProvider>) -> Self {
         Self {
             chain_id,
             confirmation_blocks,
@@ -148,10 +144,8 @@ impl FinalityTracker {
         let pending = self.pending.read().await.clone();
         for (tx_hash, tx_block) in pending {
             let confirmations = current_block.saturating_sub(tx_block);
-            if confirmations >= self.confirmation_blocks {
-                if self.verify_inclusion(tx_hash).await? {
-                    finalized.push(tx_hash);
-                }
+            if confirmations >= self.confirmation_blocks && self.verify_inclusion(tx_hash).await? {
+                finalized.push(tx_hash);
             }
         }
 

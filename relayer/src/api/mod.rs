@@ -5,14 +5,8 @@ use crate::config::ApiConfig;
 use crate::error::RelayerResult;
 use crate::state::StateManager;
 
-use axum::{
-    extract::State,
-    http::StatusCode,
-    response::IntoResponse,
-    routing::get,
-    Json, Router,
-};
-use serde::{Deserialize, Serialize};
+use axum::{extract::State, http::StatusCode, response::IntoResponse, routing::get, Json, Router};
+use serde::Serialize;
 use std::sync::Arc;
 use tracing::info;
 

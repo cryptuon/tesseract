@@ -7,7 +7,6 @@ use ethers::prelude::*;
 use ethers::providers::{Http, Provider, Ws};
 use ethers::types::transaction::eip2718::TypedTransaction;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::RwLock;
 use tracing::{debug, error, info, warn};
@@ -40,10 +39,7 @@ impl ChainProvider {
                     debug!("Added HTTP provider for chain {}: {}", config.chain_id, url);
                 }
                 Err(e) => {
-                    warn!(
-                        "Failed to create provider for {}: {}",
-                        url, e
-                    );
+                    warn!("Failed to create provider for {}: {}", url, e);
                 }
             }
         }
@@ -195,9 +191,11 @@ impl ChainProvider {
     pub async fn get_gas_price(&self) -> RelayerResult<GasPrice> {
         match self.config.gas_price_strategy {
             GasPriceStrategy::Legacy => {
-                let price = self.http().get_gas_price().await.map_err(|e| {
-                    RelayerError::GasEstimation(e.to_string())
-                })?;
+                let price = self
+                    .http()
+                    .get_gas_price()
+                    .await
+                    .map_err(|e| RelayerError::GasEstimation(e.to_string()))?;
                 Ok(GasPrice::Legacy(price))
             }
             GasPriceStrategy::Eip1559 | GasPriceStrategy::Optimism => {
@@ -209,9 +207,11 @@ impl ChainProvider {
             }
             GasPriceStrategy::Arbitrum => {
                 // Arbitrum uses L1 + L2 gas model
-                let price = self.http().get_gas_price().await.map_err(|e| {
-                    RelayerError::GasEstimation(e.to_string())
-                })?;
+                let price = self
+                    .http()
+                    .get_gas_price()
+                    .await
+                    .map_err(|e| RelayerError::GasEstimation(e.to_string()))?;
                 Ok(GasPrice::Legacy(price))
             }
         }
@@ -248,7 +248,10 @@ impl ChainProvider {
         match self.get_block_number().await {
             Ok(_) => true,
             Err(e) => {
-                error!("Health check failed for chain {}: {}", self.config.chain_id, e);
+                error!(
+                    "Health check failed for chain {}: {}",
+                    self.config.chain_id, e
+                );
                 false
             }
         }
