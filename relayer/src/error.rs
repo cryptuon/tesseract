@@ -4,6 +4,7 @@ use thiserror::Error;
 
 /// Main error type for the relayer
 #[derive(Error, Debug)]
+#[allow(dead_code)] // Some variants are scaffolded for staged wiring.
 pub enum RelayerError {
     #[error("Configuration error: {0}")]
     Config(String),
@@ -80,6 +81,7 @@ impl RelayerError {
     }
 
     /// Check if error should trigger an alert
+    #[allow(dead_code)] // Scaffolded alerting hook.
     pub fn should_alert(&self) -> bool {
         matches!(
             self,

@@ -3,6 +3,7 @@
 use crate::config::{ChainConfig, GasPriceStrategy};
 use crate::error::{RelayerError, RelayerResult};
 
+use ethers::abi::{decode, ParamType};
 use ethers::prelude::*;
 use ethers::providers::{Http, Provider, Ws};
 use ethers::types::transaction::eip2718::TypedTransaction;
@@ -93,6 +94,7 @@ impl ChainProvider {
     }
 
     /// Get WebSocket provider if available
+    #[allow(dead_code)] // WS listen path is scaffolded; polling is used today.
     pub async fn ws(&self) -> Option<Provider<Ws>> {
         self.ws_provider.read().await.clone()
     }
@@ -134,6 +136,7 @@ impl ChainProvider {
     }
 
     /// Get block with transaction receipts
+    #[allow(dead_code)] // Scaffolded for reorg/finality checks.
     pub async fn get_block(&self, block_number: u64) -> RelayerResult<Option<Block<H256>>> {
         self.http()
             .get_block(block_number)
@@ -145,6 +148,7 @@ impl ChainProvider {
     }
 
     /// Get transaction receipt
+    #[allow(dead_code)] // Scaffolded for finality tracking.
     pub async fn get_transaction_receipt(
         &self,
         tx_hash: H256,
@@ -180,6 +184,7 @@ impl ChainProvider {
     }
 
     /// Estimate gas for a transaction
+    #[allow(dead_code)] // Scaffolded; sender uses fixed gas estimate.
     pub async fn estimate_gas(&self, tx: &TypedTransaction) -> RelayerResult<U256> {
         self.http()
             .estimate_gas(tx, None)
@@ -262,6 +267,35 @@ impl ChainProvider {
         self.config.chain_id
     }
 
+    /// Read a buffered transaction from the TesseractBuffer contract.
+    ///
+    /// This mirrors the Vyper `get_transaction(bytes32)` return layout and exposes
+    /// only the fields the coordinator needs for dependency/swap-group tracking.
+    pub async fn get_buffered_transaction(
+        &self,
+        tx_id: &[u8; 32],
+    ) -> RelayerResult<BufferedTransactionInfo> {
+        let contract_address: Address = self
+            .config
+            .contract_address
+            .parse()
+            .map_err(|e| RelayerError::Config(format!("Invalid contract address: {}", e)))?;
+
+        let selector = ethers::utils::keccak256(b"get_transaction(bytes32)");
+        let mut data = selector[..4].to_vec();
+        data.extend_from_slice(tx_id);
+
+        let tx =
+            TypedTransaction::Legacy(TransactionRequest::new().to(contract_address).data(data));
+
+        let raw =
+            self.http().call(&tx, None).await.map_err(|e| {
+                RelayerError::Contract(format!("get_transaction call failed: {}", e))
+            })?;
+
+        BufferedTransactionInfo::decode(&raw)
+    }
+
     /// Get contract address
     pub fn contract_address(&self) -> &str {
         &self.config.contract_address
@@ -273,11 +307,13 @@ impl ChainProvider {
     }
 
     /// Get confirmation blocks
+    #[allow(dead_code)] // Scaffolded configuration accessor.
     pub fn confirmation_blocks(&self) -> u64 {
         self.config.confirmation_blocks
     }
 
     /// Reconnect WebSocket
+    #[allow(dead_code)] // Scaffolded for WS listener recovery.
     pub async fn reconnect_ws(&self) -> RelayerResult<()> {
         if let Some(ref ws_url) = self.config.ws_url {
             match Provider::<Ws>::connect(ws_url).await {
@@ -305,4 +341,121 @@ pub enum GasPrice {
         max_fee_per_gas: U256,
         max_priority_fee_per_gas: U256,
     },
+}
+
+/// Minimal on-chain view of a buffered transaction used by the coordinator.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BufferedTransactionInfo {
+    pub dependency_tx_id: [u8; 32],
+    pub swap_group_id: [u8; 32],
+}
+
+impl BufferedTransactionInfo {
+    /// Decode the ABI-encoded return of `get_transaction(bytes32)`.
+    ///
+    /// The Vyper struct is returned as a tuple with the following field order:
+    /// (origin_rollup, target_rollup, payload, dependency_tx_id, timestamp, state,
+    ///  expiry, confirmations, commitment_hash, reveal_deadline, creator,
+    ///  refund_recipient, swap_group_id, creation_block)
+    pub fn decode(raw: &[u8]) -> RelayerResult<Self> {
+        let tokens = decode(
+            &[ParamType::Tuple(vec![
+                ParamType::Address,        // origin_rollup
+                ParamType::Address,        // target_rollup
+                ParamType::Bytes,          // payload
+                ParamType::FixedBytes(32), // dependency_tx_id
+                ParamType::Uint(256),      // timestamp
+                ParamType::Uint(8),        // state enum
+                ParamType::Uint(256),      // expiry
+                ParamType::Uint(256),      // confirmations
+                ParamType::FixedBytes(32), // commitment_hash
+                ParamType::Uint(256),      // reveal_deadline
+                ParamType::Address,        // creator
+                ParamType::Address,        // refund_recipient
+                ParamType::FixedBytes(32), // swap_group_id
+                ParamType::Uint(256),      // creation_block
+            ])],
+            raw,
+        )
+        .map_err(|e| RelayerError::Contract(format!("failed to decode get_transaction: {}", e)))?;
+
+        let tuple = tokens
+            .into_iter()
+            .next()
+            .ok_or_else(|| RelayerError::Contract("empty get_transaction result".to_string()))?;
+        let fields = match tuple {
+            ethers::abi::Token::Tuple(fields) => fields,
+            _ => {
+                return Err(RelayerError::Contract(
+                    "unexpected get_transaction return type".to_string(),
+                ))
+            }
+        };
+
+        let dependency_tx_id = match fields.get(3) {
+            Some(ethers::abi::Token::FixedBytes(b)) if b.len() == 32 => {
+                let mut out = [0u8; 32];
+                out.copy_from_slice(b);
+                out
+            }
+            _ => {
+                return Err(RelayerError::Contract(
+                    "missing dependency_tx_id in get_transaction".to_string(),
+                ))
+            }
+        };
+
+        let swap_group_id = match fields.get(12) {
+            Some(ethers::abi::Token::FixedBytes(b)) if b.len() == 32 => {
+                let mut out = [0u8; 32];
+                out.copy_from_slice(b);
+                out
+            }
+            _ => {
+                return Err(RelayerError::Contract(
+                    "missing swap_group_id in get_transaction".to_string(),
+                ))
+            }
+        };
+
+        Ok(Self {
+            dependency_tx_id,
+            swap_group_id,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::BufferedTransactionInfo;
+    use ethers::abi::{encode, Token};
+    use ethers::types::{Address, U256};
+
+    #[test]
+    fn decodes_buffered_transaction_info() {
+        let dependency = [0x11u8; 32];
+        let group = [0x22u8; 32];
+        let payload = b"hello".to_vec();
+
+        let encoded = encode(&[Token::Tuple(vec![
+            Token::Address(Address::from_low_u64_be(1)),
+            Token::Address(Address::from_low_u64_be(2)),
+            Token::Bytes(payload),
+            Token::FixedBytes(dependency.to_vec()),
+            Token::Uint(U256::from(10u64)),
+            Token::Uint(U256::from(1u64)),
+            Token::Uint(U256::from(20u64)),
+            Token::Uint(U256::from(0u64)),
+            Token::FixedBytes(vec![0u8; 32]),
+            Token::Uint(U256::from(0u64)),
+            Token::Address(Address::from_low_u64_be(3)),
+            Token::Address(Address::from_low_u64_be(4)),
+            Token::FixedBytes(group.to_vec()),
+            Token::Uint(U256::from(5u64)),
+        ])]);
+
+        let info = BufferedTransactionInfo::decode(&encoded).unwrap();
+        assert_eq!(info.dependency_tx_id, dependency);
+        assert_eq!(info.swap_group_id, group);
+    }
 }

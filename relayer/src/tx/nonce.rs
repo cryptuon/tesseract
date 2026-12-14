@@ -25,6 +25,7 @@ struct ChainNonceState {
 }
 
 /// Manages nonces across multiple chains
+#[allow(dead_code)] // Scaffolded nonce tracking; wired partially via sender.
 pub struct NonceManager {
     /// Wallet address
     wallet_address: Address,
@@ -93,6 +94,7 @@ impl NonceManager {
     }
 
     /// Confirm a nonce (transaction mined)
+    #[allow(dead_code)] // Scaffolded confirmation handling.
     pub async fn confirm_nonce(&self, chain_id: u64, nonce: u64) -> RelayerResult<()> {
         let state = self.chain_state.get(&chain_id).ok_or(RelayerError::Nonce {
             chain_id,
@@ -168,6 +170,7 @@ impl NonceManager {
     }
 
     /// Check for stuck transactions (pending too long)
+    #[allow(dead_code)] // Scaffolded stuck-tx recovery.
     pub async fn get_stuck_transactions(
         &self,
         chain_id: u64,
@@ -208,6 +211,7 @@ impl NonceManager {
     }
 
     /// Get pending count for a chain
+    #[allow(dead_code)] // Scaffolded observability helper.
     pub async fn pending_count(&self, chain_id: u64) -> usize {
         self.chain_state
             .get(&chain_id)

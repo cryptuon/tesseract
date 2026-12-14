@@ -90,6 +90,7 @@ impl DependencyGraph {
     }
 
     /// Mark a transaction as finalized
+    #[allow(dead_code)] // Scaffolded; not yet wired.
     pub async fn mark_finalized(&self, tx_id: &[u8; 32]) {
         if let Some(tx) = self.transactions.write().await.get_mut(tx_id) {
             tx.state = TransactionState::Finalized;
@@ -107,6 +108,7 @@ impl DependencyGraph {
     }
 
     /// Get transactions waiting on a dependency
+    #[allow(dead_code)] // Scaffolded; not yet wired.
     async fn notify_dependents(&self, resolved_tx_id: &[u8; 32]) {
         let dependents = self.dependents.read().await;
         if let Some(waiting) = dependents.get(resolved_tx_id) {
@@ -181,11 +183,13 @@ impl DependencyGraph {
     }
 
     /// Get transaction by ID
+    #[allow(dead_code)] // Useful for API/status queries; not yet wired.
     pub async fn get_transaction(&self, tx_id: &[u8; 32]) -> Option<PendingTransaction> {
         self.transactions.read().await.get(tx_id).cloned()
     }
 
     /// Get all pending transactions
+    #[allow(dead_code)] // Scaffolded status/query helper.
     pub async fn get_pending(&self) -> Vec<PendingTransaction> {
         self.transactions
             .read()

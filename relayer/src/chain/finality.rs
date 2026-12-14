@@ -17,8 +17,11 @@ use tokio::sync::RwLock;
 use tracing::{debug, info, warn};
 
 /// Tracks finality for transactions on a specific chain
+/// Tracks finality for transactions on a specific chain
+#[allow(dead_code)] // Scaffolded; not yet wired into the main coordination loop.
 pub struct FinalityTracker {
     /// Chain ID
+    #[allow(dead_code)] // Scaffolded; not yet wired into the main coordination loop.
     chain_id: u64,
     /// Required confirmation blocks
     confirmation_blocks: u64,
@@ -43,6 +46,7 @@ impl FinalityTracker {
     }
 
     /// Track a new transaction for finality
+    #[allow(dead_code)] // Scaffolded finality tracking.
     pub async fn track(&self, tx_hash: H256, block_number: u64) {
         self.pending.write().await.insert(tx_hash, block_number);
         debug!(
@@ -52,6 +56,7 @@ impl FinalityTracker {
     }
 
     /// Check if a transaction has reached finality
+    #[allow(dead_code)] // Scaffolded finality tracking.
     pub async fn is_finalized(&self, tx_hash: H256) -> RelayerResult<bool> {
         // Check cache first
         if let Some(&finalized) = self.finalized.read().await.get(&tx_hash) {
@@ -132,11 +137,13 @@ impl FinalityTracker {
     }
 
     /// Get pending transaction count
+    #[allow(dead_code)] // Scaffolded observability helper.
     pub async fn pending_count(&self) -> usize {
         self.pending.read().await.len()
     }
 
     /// Check all pending transactions and return newly finalized ones
+    #[allow(dead_code)] // Scaffolded finality polling helper.
     pub async fn check_pending(&self) -> RelayerResult<Vec<H256>> {
         let current_block = self.provider.get_block_number().await?;
         let mut finalized = Vec::new();
@@ -176,6 +183,7 @@ impl FinalityTracker {
 }
 
 /// Get recommended confirmation blocks for a chain
+#[allow(dead_code)] // Scaffolded configuration helper.
 pub fn recommended_confirmations(chain_id: u64) -> u64 {
     match chain_id {
         // Ethereum mainnet

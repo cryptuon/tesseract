@@ -35,6 +35,7 @@ pub struct ChainManager {
     /// Event broadcast channel
     event_tx: broadcast::Sender<ContractEvent>,
     /// State manager for persistence
+    #[allow(dead_code)] // Kept for staged wiring (listener persistence uses its own clone).
     state_manager: Arc<StateManager>,
     /// Shutdown signal
     shutdown: Arc<RwLock<bool>>,

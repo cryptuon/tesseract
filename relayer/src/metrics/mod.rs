@@ -175,22 +175,26 @@ pub fn record_tx_submitted(chain_id: u64) {
         .inc();
 }
 
+#[allow(dead_code)] // Scaffolded metric; not yet wired.
 pub fn record_tx_finalized(chain_id: u64) {
     TX_FINALIZED
         .with_label_values(&[&chain_id.to_string()])
         .inc();
 }
 
+#[allow(dead_code)] // Scaffolded metric; not yet wired.
 pub fn record_tx_failed(chain_id: u64) {
     TX_FAILED.with_label_values(&[&chain_id.to_string()]).inc();
 }
 
+#[allow(dead_code)] // Scaffolded metric; not yet wired.
 pub fn record_tx_latency(chain_id: u64, latency_secs: f64) {
     TX_LATENCY
         .with_label_values(&[&chain_id.to_string()])
         .observe(latency_secs);
 }
 
+#[allow(dead_code)] // Scaffolded metric; no swap-fill event in TesseractBuffer.
 pub fn record_swap_fill(chain_id: u64) {
     SWAP_FILLS.with_label_values(&[&chain_id.to_string()]).inc();
 }
@@ -207,12 +211,14 @@ pub fn record_contract_unpaused(chain_id: u64) {
         .set(0.0);
 }
 
+#[allow(dead_code)] // Scaffolded metric; no circuit-breaker event in TesseractBuffer.
 pub fn record_circuit_breaker(chain_id: u64) {
     CIRCUIT_BREAKER
         .with_label_values(&[&chain_id.to_string()])
         .inc();
 }
 
+#[allow(dead_code)] // Scaffolded metric; not yet wired.
 pub fn record_wallet_balance(chain_id: u64, balance_eth: f64) {
     WALLET_BALANCE
         .with_label_values(&[&chain_id.to_string()])
@@ -223,6 +229,7 @@ pub fn record_health_check() {
     HEALTH_CHECK_SUCCESS.with_label_values(&[]).inc();
 }
 
+#[allow(dead_code)] // Scaffolded metric; not yet wired.
 pub fn record_health_check_failure() {
     HEALTH_CHECK_FAILURE.with_label_values(&[]).inc();
 }
