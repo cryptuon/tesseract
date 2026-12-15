@@ -267,6 +267,33 @@ impl ChainProvider {
         self.config.chain_id
     }
 
+    /// Read swap_group_count(bytes32) from the contract.
+    pub async fn get_swap_group_count(&self, group_id: &[u8; 32]) -> RelayerResult<u64> {
+        let contract_address: Address = self
+            .config
+            .contract_address
+            .parse()
+            .map_err(|e| RelayerError::Config(format!("Invalid contract address: {}", e)))?;
+
+        let selector = ethers::utils::keccak256(b"swap_group_count(bytes32)");
+        let mut data = selector[..4].to_vec();
+        data.extend_from_slice(group_id);
+        let tx =
+            TypedTransaction::Legacy(TransactionRequest::new().to(contract_address).data(data));
+        let raw =
+            self.http().call(&tx, None).await.map_err(|e| {
+                RelayerError::Contract(format!("swap_group_count call failed: {}", e))
+            })?;
+        let tokens = decode(&[ParamType::Uint(256)], &raw).map_err(|e| {
+            RelayerError::Contract(format!("failed to decode swap_group_count: {}", e))
+        })?;
+        match tokens.into_iter().next() {
+            Some(ethers::abi::Token::Uint(v)) => Ok(v.as_u64()),
+            _ => Err(RelayerError::Contract(
+                "unexpected swap_group_count return".to_string(),
+            )),
+        }
+    }
     /// Read a buffered transaction from the TesseractBuffer contract.
     ///
     /// This mirrors the Vyper `get_transaction(bytes32)` return layout and exposes
@@ -348,6 +375,8 @@ pub enum GasPrice {
 pub struct BufferedTransactionInfo {
     pub dependency_tx_id: [u8; 32],
     pub swap_group_id: [u8; 32],
+    pub creation_block: u64,
+    pub expiry: u64,
 }
 
 impl BufferedTransactionInfo {
@@ -405,6 +434,15 @@ impl BufferedTransactionInfo {
             }
         };
 
+        let expiry = match fields.get(6) {
+            Some(ethers::abi::Token::Uint(v)) => v.as_u64(),
+            _ => {
+                return Err(RelayerError::Contract(
+                    "missing expiry in get_transaction".to_string(),
+                ))
+            }
+        };
+
         let swap_group_id = match fields.get(12) {
             Some(ethers::abi::Token::FixedBytes(b)) if b.len() == 32 => {
                 let mut out = [0u8; 32];
@@ -418,9 +456,20 @@ impl BufferedTransactionInfo {
             }
         };
 
+        let creation_block = match fields.get(13) {
+            Some(ethers::abi::Token::Uint(v)) => v.as_u64(),
+            _ => {
+                return Err(RelayerError::Contract(
+                    "missing creation_block in get_transaction".to_string(),
+                ))
+            }
+        };
+
         Ok(Self {
             dependency_tx_id,
             swap_group_id,
+            creation_block,
+            expiry,
         })
     }
 }
@@ -457,5 +506,17 @@ mod tests {
         let info = BufferedTransactionInfo::decode(&encoded).unwrap();
         assert_eq!(info.dependency_tx_id, dependency);
         assert_eq!(info.swap_group_id, group);
+        assert_eq!(info.creation_block, 5);
+        assert_eq!(info.expiry, 20);
+    }
+
+    #[test]
+    fn decodes_swap_group_count() {
+        let encoded = encode(&[Token::Uint(U256::from(2u64))]);
+        let tokens = ethers::abi::decode(&[ethers::abi::ParamType::Uint(256)], &encoded).unwrap();
+        match tokens.into_iter().next() {
+            Some(ethers::abi::Token::Uint(v)) => assert_eq!(v.as_u64(), 2),
+            _ => panic!("bad decode"),
+        }
     }
 }

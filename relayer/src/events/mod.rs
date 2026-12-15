@@ -178,10 +178,16 @@ pub mod topics {
     }
 }
 
-/// Returns the 4-byte selector for `resolve_dependency(bytes32)`.
-pub fn resolve_dependency_selector() -> [u8; 4] {
-    let hash = ethers::utils::keccak256(b"resolve_dependency(bytes32)");
+/// Returns the 4-byte selector for a Solidity/Vyper function signature.
+pub fn selector(signature: &str) -> [u8; 4] {
+    let hash = ethers::utils::keccak256(signature.as_bytes());
     [hash[0], hash[1], hash[2], hash[3]]
+}
+
+/// Returns the 4-byte selector for `resolve_dependency(bytes32)`.
+#[allow(dead_code)]
+pub fn resolve_dependency_selector() -> [u8; 4] {
+    selector("resolve_dependency(bytes32)")
 }
 
 /// Event parser for TesseractBuffer contracts

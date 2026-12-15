@@ -6,9 +6,10 @@ use crate::config::RelayerConfig;
 use crate::error::RelayerResult;
 use crate::events::ContractEvent;
 use crate::state::StateManager;
-use crate::tx::TransactionSender;
+use crate::tx::{TransactionSender, TxSubmitter};
 
 use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::RwLock;
 use tokio::time::{interval, Duration};
 use tracing::{debug, error, info, warn};
@@ -29,6 +30,15 @@ pub fn resolve_chain_for_rollup(
 }
 
 /// Cross-chain coordination engine
+#[derive(Debug, Default, Clone)]
+struct TxMetadata {
+    dependency_id: Option<[u8; 32]>,
+    swap_group_id: Option<[u8; 32]>,
+    creation_block: u64,
+    expiry: u64,
+    swap_group_total: u64,
+}
+
 pub struct CoordinationEngine {
     /// Chain manager for multi-chain access
     chain_manager: Arc<ChainManager>,
@@ -37,7 +47,7 @@ pub struct CoordinationEngine {
     /// Dependency graph
     dependency_graph: Arc<DependencyGraph>,
     /// Transaction sender
-    tx_sender: Arc<TransactionSender>,
+    tx_sender: Arc<dyn TxSubmitter>,
     /// Configuration
     config: RelayerConfig,
     /// Shutdown flag
@@ -186,16 +196,19 @@ impl CoordinationEngine {
         );
 
         let target_chain = self.resolve_target_chain(&target_rollup)?;
-        let (dependency_id, swap_group_id) = self.fetch_tx_metadata(origin_chain, &tx_id).await;
+        let meta = self.fetch_tx_metadata(origin_chain, &tx_id).await;
 
         let pending_tx = PendingTransaction {
             tx_id,
             origin_chain,
             target_chain,
-            dependency_id,
-            swap_group_id,
+            dependency_id: meta.dependency_id,
+            swap_group_id: meta.swap_group_id,
             state: TransactionState::Buffered,
             created_at: timestamp,
+            creation_block: meta.creation_block,
+            expiry: meta.expiry,
+            swap_group_total: meta.swap_group_total,
         };
 
         self.dependency_graph
@@ -222,32 +235,39 @@ impl CoordinationEngine {
     }
 
     /// Fetch dependency/swap-group metadata for a buffered tx from the origin chain.
-    async fn fetch_tx_metadata(
-        &self,
-        origin_chain: u64,
-        tx_id: &[u8; 32],
-    ) -> (Option<[u8; 32]>, Option<[u8; 32]>) {
+    async fn fetch_tx_metadata(&self, origin_chain: u64, tx_id: &[u8; 32]) -> TxMetadata {
         let provider = match self.chain_manager.get_provider(origin_chain) {
             Ok(p) => p,
             Err(e) => {
                 warn!("No provider for chain {}: {}", origin_chain, e);
-                return (None, None);
+                return TxMetadata::default();
             }
         };
 
         match provider.get_buffered_transaction(tx_id).await {
             Ok(info) => {
-                let dep = if info.dependency_tx_id == [0u8; 32] {
+                let dependency_id = if info.dependency_tx_id == [0u8; 32] {
                     None
                 } else {
                     Some(info.dependency_tx_id)
                 };
-                let group = if info.swap_group_id == [0u8; 32] {
+                let swap_group_id = if info.swap_group_id == [0u8; 32] {
                     None
                 } else {
                     Some(info.swap_group_id)
                 };
-                (dep, group)
+                let swap_group_total = if let Some(group) = swap_group_id {
+                    provider.get_swap_group_count(&group).await.unwrap_or(0)
+                } else {
+                    0
+                };
+                TxMetadata {
+                    dependency_id,
+                    swap_group_id,
+                    creation_block: info.creation_block,
+                    expiry: info.expiry,
+                    swap_group_total,
+                }
             }
             Err(e) => {
                 warn!(
@@ -256,47 +276,31 @@ impl CoordinationEngine {
                     origin_chain,
                     e
                 );
-                (None, None)
+                TxMetadata::default()
             }
         }
     }
 
     /// Process pending transactions
     async fn process_pending(&self) -> RelayerResult<()> {
-        // Get all ready transactions
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+
         for chain_id in self.chain_manager.connected_chains() {
-            let ready_txs = self.dependency_graph.get_ready_for_chain(chain_id).await;
-
-            for tx in ready_txs {
-                // Check if transaction is part of a swap group
-                if let Some(group_id) = tx.swap_group_id {
-                    // Wait for all swap group members to be ready
-                    if !self.dependency_graph.is_swap_group_ready(&group_id).await {
-                        continue;
-                    }
-                }
-
-                // Submit the transaction
-                match self.tx_sender.submit_resolve(&tx).await {
-                    Ok(tx_hash) => {
-                        self.dependency_graph.mark_submitted(&tx.tx_id).await;
-                        info!(
-                            "Submitted resolve for {} on chain {}: {:?}",
-                            hex::encode(tx.tx_id),
-                            chain_id,
-                            tx_hash
-                        );
-                    }
-                    Err(e) => {
-                        if e.is_retryable() {
-                            warn!("Retryable error submitting tx: {}", e);
-                        } else {
-                            error!("Failed to submit tx: {}", e);
-                            self.dependency_graph.mark_failed(&tx.tx_id).await;
-                        }
-                    }
-                }
-            }
+            let current_block = match self.chain_manager.get_provider(chain_id) {
+                Ok(p) => p.get_block_number().await.unwrap_or(0),
+                Err(_) => 0,
+            };
+            process_chain_actions(
+                self.dependency_graph.as_ref(),
+                self.tx_sender.as_ref(),
+                chain_id,
+                current_block,
+                now,
+            )
+            .await;
         }
 
         Ok(())
@@ -345,11 +349,201 @@ impl CoordinationEngine {
     }
 }
 
+async fn process_chain_actions(
+    dependency_graph: &DependencyGraph,
+    tx_sender: &dyn TxSubmitter,
+    chain_id: u64,
+    current_block: u64,
+    now: u64,
+) {
+    // 1) Resolve buffered legs whose dependency is satisfied and delay elapsed.
+    let resolvable = dependency_graph
+        .get_resolvable_for_chain(chain_id, current_block)
+        .await;
+    for tx in resolvable {
+        match tx_sender.submit_resolve(&tx).await {
+            Ok(tx_hash) => {
+                dependency_graph.mark_resolve_submitted(&tx.tx_id).await;
+                info!(
+                    "Submitted resolve for {} on chain {}: {:?}",
+                    hex::encode(tx.tx_id),
+                    chain_id,
+                    tx_hash
+                );
+            }
+            Err(e) => {
+                if e.is_retryable() {
+                    warn!(
+                        "Retryable resolve submit for {}: {}",
+                        hex::encode(tx.tx_id),
+                        e
+                    );
+                } else {
+                    error!(
+                        "Failed to submit resolve for {}: {}",
+                        hex::encode(tx.tx_id),
+                        e
+                    );
+                    dependency_graph.mark_failed(&tx.tx_id).await;
+                }
+            }
+        }
+    }
+
+    // 2) Execute ready legs once the full group is ready.
+    let executable = dependency_graph.get_executable_for_chain(chain_id).await;
+    for tx in executable {
+        match tx_sender.submit_execute(&tx).await {
+            Ok(tx_hash) => {
+                dependency_graph.mark_execute_submitted(&tx.tx_id).await;
+                info!(
+                    "Submitted execute for {} on chain {}: {:?}",
+                    hex::encode(tx.tx_id),
+                    chain_id,
+                    tx_hash
+                );
+            }
+            Err(e) => {
+                if e.is_retryable() {
+                    warn!(
+                        "Retryable execute submit for {}: {}",
+                        hex::encode(tx.tx_id),
+                        e
+                    );
+                } else {
+                    error!(
+                        "Failed to submit execute for {}: {}",
+                        hex::encode(tx.tx_id),
+                        e
+                    );
+                    dependency_graph.mark_failed(&tx.tx_id).await;
+                }
+            }
+        }
+    }
+
+    // 3) Expire groups past expiry.
+    let expirable = dependency_graph
+        .get_expirable_groups_for_chain(chain_id, now)
+        .await;
+    for tx in expirable {
+        if let Some(group_id) = tx.swap_group_id {
+            match tx_sender.submit_expire_group(chain_id, &group_id).await {
+                Ok(tx_hash) => {
+                    dependency_graph.mark_group_expired(&group_id).await;
+                    info!(
+                        "Submitted expire for group {} on chain {}: {:?}",
+                        hex::encode(group_id),
+                        chain_id,
+                        tx_hash
+                    );
+                }
+                Err(e) => {
+                    if e.is_retryable() {
+                        warn!(
+                            "Retryable expire submit for group {}: {}",
+                            hex::encode(group_id),
+                            e
+                        );
+                    } else {
+                        error!(
+                            "Failed to submit expire for group {}: {}",
+                            hex::encode(group_id),
+                            e
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::resolve_chain_for_rollup;
-    use ethers::types::Address;
+    use super::{process_chain_actions, resolve_chain_for_rollup};
+    use crate::coordination::dependency::{DependencyGraph, PendingTransaction, TransactionState};
+    use crate::error::RelayerResult;
+    use crate::tx::TxSubmitter;
+    use ethers::types::{Address, H256};
     use std::str::FromStr;
+    use std::sync::Arc;
+    use tokio::sync::Mutex;
+
+    #[derive(Default)]
+    struct MockSender {
+        resolves: Mutex<Vec<(u64, [u8; 32])>>,
+        executes: Mutex<Vec<(u64, [u8; 32])>>,
+        expires: Mutex<Vec<(u64, [u8; 32])>>,
+    }
+
+    impl MockSender {
+        async fn resolve_calls(&self) -> Vec<(u64, [u8; 32])> {
+            self.resolves.lock().await.clone()
+        }
+        async fn execute_calls(&self) -> Vec<(u64, [u8; 32])> {
+            self.executes.lock().await.clone()
+        }
+        async fn expire_calls(&self) -> Vec<(u64, [u8; 32])> {
+            self.expires.lock().await.clone()
+        }
+    }
+
+    impl TxSubmitter for MockSender {
+        fn submit_resolve<'a>(
+            &'a self,
+            pending_tx: &'a PendingTransaction,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = RelayerResult<H256>> + Send + 'a>>
+        {
+            Box::pin(async move {
+                self.resolves
+                    .lock()
+                    .await
+                    .push((pending_tx.origin_chain, pending_tx.tx_id));
+                Ok(H256::zero())
+            })
+        }
+
+        fn submit_execute<'a>(
+            &'a self,
+            pending_tx: &'a PendingTransaction,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = RelayerResult<H256>> + Send + 'a>>
+        {
+            Box::pin(async move {
+                self.executes
+                    .lock()
+                    .await
+                    .push((pending_tx.origin_chain, pending_tx.tx_id));
+                Ok(H256::zero())
+            })
+        }
+
+        fn submit_expire_group<'a>(
+            &'a self,
+            chain_id: u64,
+            group_id: &'a [u8; 32],
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = RelayerResult<H256>> + Send + 'a>>
+        {
+            Box::pin(async move {
+                self.expires.lock().await.push((chain_id, *group_id));
+                Ok(H256::zero())
+            })
+        }
+    }
+
+    fn tx(id: u8, origin: u64, state: TransactionState) -> PendingTransaction {
+        PendingTransaction {
+            tx_id: [id; 32],
+            origin_chain: origin,
+            target_chain: 99,
+            dependency_id: None,
+            swap_group_id: None,
+            state,
+            created_at: 0,
+            creation_block: 10,
+            expiry: 1_000,
+            swap_group_total: 0,
+        }
+    }
 
     #[test]
     fn resolve_target_chain_uses_configuration() {
@@ -378,5 +572,99 @@ mod tests {
             "0x0".to_string(),
         )];
         assert_eq!(resolve_chain_for_rollup(&rollup, &chains), None);
+    }
+
+    #[tokio::test]
+    async fn buffered_leg_resolves_once_after_delay_on_origin_chain() {
+        let graph = DependencyGraph::new();
+        let mut t = tx(1, 10, TransactionState::Buffered);
+        t.target_chain = 20; // must NOT be used
+        t.creation_block = 50;
+        let id = t.tx_id;
+        graph.add_transaction(t).await;
+        let sender = Arc::new(MockSender::default());
+
+        process_chain_actions(&graph, sender.as_ref(), 10, 51, 0).await;
+        assert!(sender.resolve_calls().await.is_empty());
+
+        process_chain_actions(&graph, sender.as_ref(), 10, 52, 0).await;
+        assert_eq!(sender.resolve_calls().await, vec![(10, id)]);
+
+        // already ResolveSubmitted -> no second resolve
+        process_chain_actions(&graph, sender.as_ref(), 10, 53, 0).await;
+        assert_eq!(sender.resolve_calls().await.len(), 1);
+        assert!(sender.execute_calls().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn execute_only_after_all_group_members_ready() {
+        let graph = DependencyGraph::new();
+        let group = [7u8; 32];
+        let mut a = tx(1, 10, TransactionState::Ready);
+        a.swap_group_id = Some(group);
+        a.swap_group_total = 2;
+        let mut b = tx(2, 10, TransactionState::Buffered);
+        b.swap_group_id = Some(group);
+        b.swap_group_total = 2;
+        graph.add_transaction(a.clone()).await;
+        graph.add_transaction(b.clone()).await;
+        let sender = Arc::new(MockSender::default());
+
+        process_chain_actions(&graph, sender.as_ref(), 10, 100, 0).await;
+        assert!(sender.execute_calls().await.is_empty());
+
+        graph.mark_ready(&b.tx_id).await;
+        process_chain_actions(&graph, sender.as_ref(), 10, 100, 0).await;
+        let mut calls = sender.execute_calls().await;
+        calls.sort_by_key(|c| c.1);
+        assert_eq!(calls, vec![(10, a.tx_id), (10, b.tx_id)]);
+
+        // no duplicate execute after submission marked
+        process_chain_actions(&graph, sender.as_ref(), 10, 100, 0).await;
+        assert_eq!(sender.execute_calls().await.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn expired_group_gets_one_expire_call() {
+        let graph = DependencyGraph::new();
+        let group = [9u8; 32];
+        let mut a = tx(1, 10, TransactionState::Buffered);
+        a.swap_group_id = Some(group);
+        a.swap_group_total = 2;
+        a.expiry = 100;
+        let mut b = tx(2, 10, TransactionState::Ready);
+        b.swap_group_id = Some(group);
+        b.swap_group_total = 2;
+        b.expiry = 100;
+        graph.add_transaction(a).await;
+        graph.add_transaction(b).await;
+        let sender = Arc::new(MockSender::default());
+
+        process_chain_actions(&graph, sender.as_ref(), 10, 100, 101).await;
+        assert_eq!(sender.expire_calls().await, vec![(10, group)]);
+
+        // marked expired => no second call
+        process_chain_actions(&graph, sender.as_ref(), 10, 100, 102).await;
+        assert_eq!(sender.expire_calls().await.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn terminal_states_never_emit_calls() {
+        let graph = DependencyGraph::new();
+        let mut executed = tx(1, 10, TransactionState::Executed);
+        executed.creation_block = 1;
+        let mut failed = tx(2, 10, TransactionState::Failed);
+        failed.creation_block = 1;
+        let mut expired = tx(3, 10, TransactionState::Expired);
+        expired.creation_block = 1;
+        graph.add_transaction(executed).await;
+        graph.add_transaction(failed).await;
+        graph.add_transaction(expired).await;
+        let sender = Arc::new(MockSender::default());
+
+        process_chain_actions(&graph, sender.as_ref(), 10, 999, 9999).await;
+        assert!(sender.resolve_calls().await.is_empty());
+        assert!(sender.execute_calls().await.is_empty());
+        assert!(sender.expire_calls().await.is_empty());
     }
 }
