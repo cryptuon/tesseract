@@ -344,6 +344,8 @@ impl StateManager {
                     creation_block: 0,
                     expiry: 0,
                     swap_group_total: 0,
+                    needs_reveal: false,
+                    revealed: false,
                 }
             })
             .collect();

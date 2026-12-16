@@ -24,6 +24,10 @@ pub struct PendingTransaction {
     pub expiry: u64,
     /// Total legs in the swap group (0 if unknown/not grouped).
     pub swap_group_total: u64,
+    /// True when the on-chain tx has a non-zero commitment hash (commit-reveal).
+    pub needs_reveal: bool,
+    /// True when the reveal has been observed (or read from chain).
+    pub revealed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -99,6 +103,13 @@ impl DependencyGraph {
             if !tx.state.is_terminal() {
                 tx.state = TransactionState::Ready;
             }
+        }
+    }
+
+    /// Mark a transaction as revealed (commit-reveal payload revealed).
+    pub async fn mark_revealed(&self, tx_id: &[u8; 32]) {
+        if let Some(tx) = self.transactions.write().await.get_mut(tx_id) {
+            tx.revealed = true;
         }
     }
 
@@ -178,6 +189,7 @@ impl DependencyGraph {
                             )
                         })
                     })
+                    && (!tx.needs_reveal || tx.revealed)
             })
             .cloned()
             .collect()
@@ -372,6 +384,8 @@ mod tests {
             creation_block: 100,
             expiry: now_secs() + 3600,
             swap_group_total: 0,
+            needs_reveal: false,
+            revealed: false,
         }
     }
 
@@ -420,6 +434,23 @@ mod tests {
         graph.add_transaction(dep).await;
         graph.add_transaction(tx).await;
         assert!(graph.get_resolvable_for_chain(1, 100).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn committed_leg_waits_for_reveal() {
+        let graph = DependencyGraph::new();
+        let mut tx = make_tx(1, TransactionState::Buffered);
+        tx.creation_block = 10;
+        tx.needs_reveal = true;
+        tx.revealed = false;
+        let tx_id = tx.tx_id;
+        graph.add_transaction(tx).await;
+
+        assert!(graph.get_resolvable_for_chain(1, 20).await.is_empty());
+        graph.mark_revealed(&tx_id).await;
+        let ready = graph.get_resolvable_for_chain(1, 20).await;
+        assert_eq!(ready.len(), 1);
+        assert_eq!(ready[0].tx_id, tx_id);
     }
 
     #[tokio::test]

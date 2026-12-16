@@ -37,6 +37,8 @@ struct TxMetadata {
     creation_block: u64,
     expiry: u64,
     swap_group_total: u64,
+    needs_reveal: bool,
+    revealed: bool,
 }
 
 pub struct CoordinationEngine {
@@ -156,6 +158,12 @@ impl CoordinationEngine {
                 self.handle_transaction_ready(chain_id, tx_id).await?;
             }
 
+            ContractEvent::TransactionRevealed {
+                chain_id, tx_id, ..
+            } => {
+                self.handle_transaction_revealed(chain_id, tx_id).await?;
+            }
+
             ContractEvent::TransactionFailed { tx_id, reason, .. } => {
                 self.dependency_graph.mark_failed(&tx_id).await;
                 warn!("Transaction {:?} failed: {}", hex::encode(tx_id), reason);
@@ -209,6 +217,8 @@ impl CoordinationEngine {
             creation_block: meta.creation_block,
             expiry: meta.expiry,
             swap_group_total: meta.swap_group_total,
+            needs_reveal: meta.needs_reveal,
+            revealed: meta.revealed,
         };
 
         self.dependency_graph
@@ -231,6 +241,21 @@ impl CoordinationEngine {
         );
 
         self.dependency_graph.mark_ready(&tx_id).await;
+        Ok(())
+    }
+
+    /// Handle a commit-reveal payload reveal.
+    async fn handle_transaction_revealed(
+        &self,
+        chain_id: u64,
+        tx_id: [u8; 32],
+    ) -> RelayerResult<()> {
+        info!(
+            "Transaction revealed: {} on chain {}",
+            hex::encode(tx_id),
+            chain_id
+        );
+        self.dependency_graph.mark_revealed(&tx_id).await;
         Ok(())
     }
 
@@ -261,12 +286,20 @@ impl CoordinationEngine {
                 } else {
                     0
                 };
+                let needs_reveal = info.commitment_hash != [0u8; 32];
+                let revealed = if needs_reveal {
+                    provider.get_reveal(tx_id).await.unwrap_or(false)
+                } else {
+                    false
+                };
                 TxMetadata {
                     dependency_id,
                     swap_group_id,
                     creation_block: info.creation_block,
                     expiry: info.expiry,
                     swap_group_total,
+                    needs_reveal,
+                    revealed,
                 }
             }
             Err(e) => {
@@ -542,6 +575,8 @@ mod tests {
             creation_block: 10,
             expiry: 1_000,
             swap_group_total: 0,
+            needs_reveal: false,
+            revealed: false,
         }
     }
 
@@ -646,6 +681,31 @@ mod tests {
         // marked expired => no second call
         process_chain_actions(&graph, sender.as_ref(), 10, 100, 102).await;
         assert_eq!(sender.expire_calls().await.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn committed_leg_waits_for_reveal_then_resolves_once() {
+        let graph = DependencyGraph::new();
+        let mut t = tx(1, 10, TransactionState::Buffered);
+        t.needs_reveal = true;
+        t.revealed = false;
+        t.creation_block = 50;
+        let id = t.tx_id;
+        graph.add_transaction(t).await;
+        let sender = Arc::new(MockSender::default());
+
+        process_chain_actions(&graph, sender.as_ref(), 10, 52, 0).await;
+        assert!(
+            sender.resolve_calls().await.is_empty(),
+            "must not resolve before reveal"
+        );
+
+        graph.mark_revealed(&id).await;
+        process_chain_actions(&graph, sender.as_ref(), 10, 52, 0).await;
+        assert_eq!(sender.resolve_calls().await, vec![(10, id)]);
+
+        process_chain_actions(&graph, sender.as_ref(), 10, 53, 0).await;
+        assert_eq!(sender.resolve_calls().await.len(), 1, "must not re-resolve");
     }
 
     #[tokio::test]
