@@ -391,7 +391,7 @@ async fn process_chain_actions(
 ) {
     // 1) Resolve buffered legs whose dependency is satisfied and delay elapsed.
     let resolvable = dependency_graph
-        .get_resolvable_for_chain(chain_id, current_block)
+        .get_resolvable_for_chain(chain_id, current_block, now)
         .await;
     for tx in resolvable {
         match tx_sender.submit_resolve(&tx).await {
@@ -463,7 +463,9 @@ async fn process_chain_actions(
         if let Some(group_id) = tx.swap_group_id {
             match tx_sender.submit_expire_group(chain_id, &group_id).await {
                 Ok(tx_hash) => {
-                    dependency_graph.mark_group_expired(&group_id).await;
+                    dependency_graph
+                        .mark_group_expired(&group_id, chain_id)
+                        .await;
                     info!(
                         "Submitted expire for group {} on chain {}: {:?}",
                         hex::encode(group_id),
@@ -671,6 +673,43 @@ mod tests {
         b.swap_group_id = Some(group);
         b.swap_group_total = 2;
         b.expiry = 100;
+        // Second-chain leg must not be expired by a chain-10 expire call.
+        let mut c = tx(3, 20, TransactionState::Buffered);
+        c.swap_group_id = Some(group);
+        c.swap_group_total = 3;
+        c.expiry = 100;
+        let c_id = c.tx_id;
+        graph.add_transaction(a).await;
+        graph.add_transaction(b).await;
+        graph.add_transaction(c).await;
+        let sender = Arc::new(MockSender::default());
+
+        process_chain_actions(&graph, sender.as_ref(), 10, 100, 101).await;
+        assert_eq!(sender.expire_calls().await, vec![(10, group)]);
+        assert_eq!(
+            graph.get_transaction(&c_id).await.unwrap().state,
+            TransactionState::Buffered
+        );
+
+        // marked expired => no second call
+        process_chain_actions(&graph, sender.as_ref(), 10, 100, 102).await;
+        assert_eq!(sender.expire_calls().await.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn expired_group_only_expires_origin_chain_legs() {
+        let graph = DependencyGraph::new();
+        let group = [9u8; 32];
+        let mut a = tx(1, 10, TransactionState::Buffered);
+        a.swap_group_id = Some(group);
+        a.swap_group_total = 2;
+        a.expiry = 100;
+        let mut b = tx(2, 20, TransactionState::Buffered);
+        b.swap_group_id = Some(group);
+        b.swap_group_total = 2;
+        b.expiry = 100;
+        let a_id = a.tx_id;
+        let b_id = b.tx_id;
         graph.add_transaction(a).await;
         graph.add_transaction(b).await;
         let sender = Arc::new(MockSender::default());
@@ -678,9 +717,10 @@ mod tests {
         process_chain_actions(&graph, sender.as_ref(), 10, 100, 101).await;
         assert_eq!(sender.expire_calls().await, vec![(10, group)]);
 
-        // marked expired => no second call
-        process_chain_actions(&graph, sender.as_ref(), 10, 100, 102).await;
-        assert_eq!(sender.expire_calls().await.len(), 1);
+        let a_state = graph.get_transaction(&a_id).await.unwrap().state;
+        let b_state = graph.get_transaction(&b_id).await.unwrap().state;
+        assert_eq!(a_state, TransactionState::Expired);
+        assert_eq!(b_state, TransactionState::Buffered);
     }
 
     #[tokio::test]

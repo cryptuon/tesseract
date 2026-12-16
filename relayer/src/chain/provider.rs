@@ -267,7 +267,6 @@ impl ChainProvider {
         self.config.chain_id
     }
 
-    /// Read swap_group_count(bytes32) from the contract.
     /// Read whether a reveal exists for a buffered tx.
     pub async fn get_reveal(&self, tx_id: &[u8; 32]) -> RelayerResult<bool> {
         let contract_address: Address = self
@@ -297,6 +296,7 @@ impl ChainProvider {
         }
     }
 
+    /// Read swap_group_count(bytes32) from the contract.
     pub async fn get_swap_group_count(&self, group_id: &[u8; 32]) -> RelayerResult<u64> {
         let contract_address: Address = self
             .config

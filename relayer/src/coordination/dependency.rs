@@ -147,11 +147,14 @@ impl DependencyGraph {
         }
     }
 
-    /// Mark all non-terminal members of a swap group as expired.
-    pub async fn mark_group_expired(&self, group_id: &[u8; 32]) {
+    /// Mark non-terminal members of a swap group on `origin_chain` as expired.
+    pub async fn mark_group_expired(&self, group_id: &[u8; 32], origin_chain: u64) {
         let mut txs = self.transactions.write().await;
         for tx in txs.values_mut() {
-            if tx.swap_group_id == Some(*group_id) && !tx.state.is_terminal() {
+            if tx.origin_chain == origin_chain
+                && tx.swap_group_id == Some(*group_id)
+                && !tx.state.is_terminal()
+            {
                 tx.state = TransactionState::Expired;
             }
         }
@@ -166,11 +169,13 @@ impl DependencyGraph {
 
     /// Buffered legs on `origin_chain` that are eligible for resolve_dependency.
     /// A leg is eligible when buffered, its dependency is Ready/Executed (or absent),
-    /// and (when known) creation_block + MIN_RESOLUTION_DELAY has passed.
+    /// the block delay has passed, the contract timestamp window is open, and (when
+    /// known) the tx has not expired.
     pub async fn get_resolvable_for_chain(
         &self,
         origin_chain: u64,
         current_block: u64,
+        now: u64,
     ) -> Vec<PendingTransaction> {
         let txs = self.transactions.read().await;
         txs.values()
@@ -179,6 +184,8 @@ impl DependencyGraph {
                     && tx.state == TransactionState::Buffered
                     && tx.creation_block > 0
                     && current_block >= tx.creation_block + MIN_RESOLUTION_DELAY
+                    && now >= tx.created_at
+                    && (tx.expiry == 0 || now <= tx.expiry)
                     && tx.dependency_id.is_none_or(|dep| {
                         txs.get(&dep).is_some_and(|d| {
                             matches!(
@@ -248,7 +255,7 @@ impl DependencyGraph {
             }
             let group_txs: Vec<_> = txs
                 .values()
-                .filter(|t| t.swap_group_id == Some(group))
+                .filter(|t| t.swap_group_id == Some(group) && t.origin_chain == origin_chain)
                 .collect();
             let has_actionable = group_txs.iter().any(|t| {
                 matches!(
@@ -414,11 +421,15 @@ mod tests {
         tx.dependency_id = Some(dep_id);
         tx.creation_block = 10;
         let tx_id = tx.tx_id;
+        let created_at = tx.created_at;
         graph.add_transaction(dep).await;
         graph.add_transaction(tx).await;
 
-        assert!(graph.get_resolvable_for_chain(1, 11).await.is_empty());
-        let ready = graph.get_resolvable_for_chain(1, 12).await;
+        assert!(graph
+            .get_resolvable_for_chain(1, 11, created_at)
+            .await
+            .is_empty());
+        let ready = graph.get_resolvable_for_chain(1, 12, created_at).await;
         assert_eq!(ready.len(), 1);
         assert_eq!(ready[0].tx_id, tx_id);
     }
@@ -431,9 +442,13 @@ mod tests {
         let mut tx = make_tx(2, TransactionState::Buffered);
         tx.dependency_id = Some(dep_id);
         tx.creation_block = 10;
+        let created_at = tx.created_at;
         graph.add_transaction(dep).await;
         graph.add_transaction(tx).await;
-        assert!(graph.get_resolvable_for_chain(1, 100).await.is_empty());
+        assert!(graph
+            .get_resolvable_for_chain(1, 100, created_at)
+            .await
+            .is_empty());
     }
 
     #[tokio::test]
@@ -444,11 +459,14 @@ mod tests {
         tx.needs_reveal = true;
         tx.revealed = false;
         let tx_id = tx.tx_id;
-        graph.add_transaction(tx).await;
+        graph.add_transaction(tx.clone()).await;
 
-        assert!(graph.get_resolvable_for_chain(1, 20).await.is_empty());
+        assert!(graph
+            .get_resolvable_for_chain(1, 20, tx.created_at)
+            .await
+            .is_empty());
         graph.mark_revealed(&tx_id).await;
-        let ready = graph.get_resolvable_for_chain(1, 20).await;
+        let ready = graph.get_resolvable_for_chain(1, 20, tx.created_at).await;
         assert_eq!(ready.len(), 1);
         assert_eq!(ready[0].tx_id, tx_id);
     }
@@ -523,8 +541,59 @@ mod tests {
         graph.add_transaction(done).await;
         graph.add_transaction(failed).await;
         graph.add_transaction(expired).await;
-        assert!(graph.get_resolvable_for_chain(1, 999).await.is_empty());
+        assert!(graph
+            .get_resolvable_for_chain(1, 999, now_secs())
+            .await
+            .is_empty());
         assert!(graph.get_executable_for_chain(1).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn future_dated_leg_waits_for_timestamp_window() {
+        let graph = DependencyGraph::new();
+        let mut tx = make_tx(1, TransactionState::Buffered);
+        tx.creation_block = 10;
+        tx.created_at = 1_000;
+        tx.expiry = 2_000;
+        let tx_id = tx.tx_id;
+        graph.add_transaction(tx).await;
+
+        assert!(graph.get_resolvable_for_chain(1, 12, 999).await.is_empty());
+        let ready = graph.get_resolvable_for_chain(1, 12, 1_000).await;
+        assert_eq!(ready.len(), 1);
+        assert_eq!(ready[0].tx_id, tx_id);
+
+        assert!(graph
+            .get_resolvable_for_chain(1, 12, 2_001)
+            .await
+            .is_empty());
+    }
+
+    #[tokio::test]
+    async fn mark_group_expired_only_affects_origin_chain() {
+        let graph = DependencyGraph::new();
+        let group = [9u8; 32];
+        let mut a = make_tx(1, TransactionState::Buffered);
+        a.origin_chain = 10;
+        a.swap_group_id = Some(group);
+        let mut b = make_tx(2, TransactionState::Ready);
+        b.origin_chain = 20;
+        b.swap_group_id = Some(group);
+        let a_id = a.tx_id;
+        let b_id = b.tx_id;
+        graph.add_transaction(a).await;
+        graph.add_transaction(b).await;
+
+        graph.mark_group_expired(&group, 10).await;
+
+        assert_eq!(
+            graph.get_transaction(&a_id).await.unwrap().state,
+            TransactionState::Expired
+        );
+        assert_eq!(
+            graph.get_transaction(&b_id).await.unwrap().state,
+            TransactionState::Ready
+        );
     }
 
     #[tokio::test]
