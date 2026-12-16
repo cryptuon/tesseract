@@ -128,6 +128,8 @@ impl CoordinationEngine {
                 origin_rollup,
                 target_rollup,
                 timestamp,
+                block_number,
+                tx_hash,
                 ..
             } => {
                 self.handle_transaction_buffered(
@@ -136,19 +138,58 @@ impl CoordinationEngine {
                     origin_rollup,
                     target_rollup,
                     timestamp,
+                    block_number,
+                    tx_hash,
                 )
                 .await?;
             }
 
             ContractEvent::TransactionReady {
-                chain_id, tx_id, ..
+                chain_id,
+                tx_id,
+                block_number,
+                tx_hash,
+                ..
             } => {
-                self.handle_transaction_ready(chain_id, tx_id).await?;
+                self.handle_transaction_ready(chain_id, tx_id, block_number, tx_hash)
+                    .await?;
             }
 
-            ContractEvent::TransactionFailed { tx_id, reason, .. } => {
+            ContractEvent::TransactionFailed {
+                chain_id,
+                tx_id,
+                reason,
+                block_number,
+                tx_hash,
+                ..
+            } => {
                 self.dependency_graph.mark_failed(&tx_id).await;
-                warn!("Transaction {:?} failed: {}", hex::encode(tx_id), reason);
+                warn!(
+                    event = "transaction_failed",
+                    tx_id = %hex::encode(tx_id),
+                    chain = chain_id,
+                    block = block_number,
+                    tx_hash = %tx_hash,
+                    reason = %reason,
+                    "Transaction failed"
+                );
+            }
+
+            ContractEvent::SwapGroupCreated {
+                chain_id,
+                swap_group_id,
+                block_number,
+                tx_hash,
+                ..
+            } => {
+                info!(
+                    event = "swap_observed",
+                    swap_group_id = %hex::encode(swap_group_id),
+                    chain = chain_id,
+                    block = block_number,
+                    tx_hash = %tx_hash,
+                    "Swap group observed"
+                );
             }
 
             ContractEvent::EmergencyPause { chain_id, .. } => {
@@ -178,11 +219,16 @@ impl CoordinationEngine {
         _origin_rollup: ethers::types::Address,
         target_rollup: ethers::types::Address,
         timestamp: u64,
+        block_number: u64,
+        tx_hash: ethers::types::H256,
     ) -> RelayerResult<()> {
         info!(
-            "New transaction buffered: {} on chain {}",
-            hex::encode(tx_id),
-            origin_chain
+            event = "transaction_buffered",
+            tx_id = %hex::encode(tx_id),
+            chain = origin_chain,
+            block = block_number,
+            tx_hash = %tx_hash,
+            "New transaction buffered"
         );
 
         let target_chain = self.resolve_target_chain(&target_rollup)?;
@@ -210,11 +256,20 @@ impl CoordinationEngine {
     }
 
     /// Handle transaction marked ready
-    async fn handle_transaction_ready(&self, chain_id: u64, tx_id: [u8; 32]) -> RelayerResult<()> {
+    async fn handle_transaction_ready(
+        &self,
+        chain_id: u64,
+        tx_id: [u8; 32],
+        block_number: u64,
+        tx_hash: ethers::types::H256,
+    ) -> RelayerResult<()> {
         info!(
-            "Transaction ready: {} on chain {}",
-            hex::encode(tx_id),
-            chain_id
+            event = "transaction_ready",
+            tx_id = %hex::encode(tx_id),
+            chain = chain_id,
+            block = block_number,
+            tx_hash = %tx_hash,
+            "Transaction ready"
         );
 
         self.dependency_graph.mark_ready(&tx_id).await;
@@ -281,17 +336,30 @@ impl CoordinationEngine {
                     Ok(tx_hash) => {
                         self.dependency_graph.mark_submitted(&tx.tx_id).await;
                         info!(
-                            "Submitted resolve for {} on chain {}: {:?}",
-                            hex::encode(tx.tx_id),
-                            chain_id,
-                            tx_hash
+                            event = "transaction_submitted",
+                            tx_id = %hex::encode(tx.tx_id),
+                            chain = chain_id,
+                            tx_hash = %tx_hash,
+                            "Submitted resolve transaction"
                         );
                     }
                     Err(e) => {
                         if e.is_retryable() {
-                            warn!("Retryable error submitting tx: {}", e);
+                            warn!(
+                                event = "transaction_submission_retry",
+                                tx_id = %hex::encode(tx.tx_id),
+                                chain = chain_id,
+                                error = %e,
+                                "Retryable error submitting transaction"
+                            );
                         } else {
-                            error!("Failed to submit tx: {}", e);
+                            error!(
+                                event = "transaction_submission_failed",
+                                tx_id = %hex::encode(tx.tx_id),
+                                chain = chain_id,
+                                error = %e,
+                                "Failed to submit transaction"
+                            );
                             self.dependency_graph.mark_failed(&tx.tx_id).await;
                         }
                     }

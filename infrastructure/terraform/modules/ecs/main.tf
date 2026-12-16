@@ -125,6 +125,10 @@ resource "aws_ecs_task_definition" "relayer" {
         value = "info,tesseract_relayer=debug"
       },
       {
+        name  = "RELAYER_LOG_FORMAT"
+        value = "json"
+      },
+      {
         name  = "TESSERACT_CONFIG"
         value = "/app/config/production.toml"
       }

@@ -31,7 +31,7 @@ use state::StateManager;
 #[tokio::main]
 async fn main() -> Result<()> {
     // Initialize logging
-    init_logging();
+    init_logging()?;
 
     info!("Starting Tesseract Relayer v{}", env!("CARGO_PKG_VERSION"));
 
@@ -172,16 +172,55 @@ async fn main() -> Result<()> {
     Ok(())
 }
 
-fn init_logging() {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LogFormat {
+    Text,
+    Json,
+}
+
+fn parse_log_format(value: Option<&str>) -> Result<LogFormat> {
+    match value.unwrap_or("text") {
+        "text" => Ok(LogFormat::Text),
+        "json" => Ok(LogFormat::Json),
+        value => anyhow::bail!(
+            "Invalid RELAYER_LOG_FORMAT {value:?}; expected `text` or `json`"
+        ),
+    }
+}
+
+fn init_logging() -> Result<()> {
     use tracing_subscriber::{fmt, prelude::*, EnvFilter};
 
     let filter = EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| EnvFilter::new("info,tesseract_relayer=debug,sqlx=warn,hyper=warn"));
 
-    tracing_subscriber::registry()
-        .with(filter)
-        .with(fmt::layer().with_target(true).with_thread_ids(true))
-        .init();
+    let format = match std::env::var("RELAYER_LOG_FORMAT") {
+        Ok(value) => parse_log_format(Some(&value))?,
+        Err(std::env::VarError::NotPresent) => LogFormat::Text,
+        Err(std::env::VarError::NotUnicode(_)) => {
+            anyhow::bail!("RELAYER_LOG_FORMAT must be valid UTF-8")
+        }
+    };
+
+    match format {
+        LogFormat::Text => tracing_subscriber::registry()
+            .with(filter)
+            .with(fmt::layer().with_target(true).with_thread_ids(true))
+            .init(),
+        LogFormat::Json => tracing_subscriber::registry()
+            .with(filter)
+            .with(
+                fmt::layer()
+                    .json()
+                    .flatten_event(true)
+                    .with_target(true)
+                    .with_thread_ids(true)
+                    .with_timer(fmt::time::UtcTime::rfc_3339()),
+            )
+            .init(),
+    }
+
+    Ok(())
 }
 
 async fn shutdown_signal() {
@@ -205,5 +244,26 @@ async fn shutdown_signal() {
     tokio::select! {
         _ = ctrl_c => {},
         _ = terminate => {},
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{parse_log_format, LogFormat};
+
+    #[test]
+    fn log_format_defaults_to_text() {
+        assert_eq!(parse_log_format(None).unwrap(), LogFormat::Text);
+    }
+
+    #[test]
+    fn log_format_accepts_json_and_text() {
+        assert_eq!(parse_log_format(Some("json")).unwrap(), LogFormat::Json);
+        assert_eq!(parse_log_format(Some("text")).unwrap(), LogFormat::Text);
+    }
+
+    #[test]
+    fn log_format_rejects_unknown_values() {
+        assert!(parse_log_format(Some("yaml")).is_err());
     }
 }
