@@ -93,7 +93,8 @@ uv run python scripts/deploy_simple.py sepolia
 
 ### Relayer (Rust, scaffold)
 - Multi-chain provider with WebSocket + HTTP failover, finality tracking and nonce management modules
-- Not functional end-to-end yet: event topics and the `resolve_dependency` selector are placeholders ([#7](https://github.com/cryptuon/tesseract/issues/7))
+- Event decoding and resolve/execute/expire calldata are wired; the coordinator resolves buffered legs on the origin chain after dependency readiness and the 2-block delay, executes ready swap groups, and expires timed-out groups
+- Not production-proven end-to-end yet; runtime wiring and live-chain validation are still pending
 - Terraform for an AWS deployment is included but has not been used for a live deployment
 
 ### Token design (withdrawn)

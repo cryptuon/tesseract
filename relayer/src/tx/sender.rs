@@ -8,6 +8,25 @@ use crate::coordination::PendingTransaction;
 use crate::error::{RelayerError, RelayerResult};
 use crate::state::StateManager;
 
+/// Submission interface used by the coordination engine (mockable in tests).
+pub trait TxSubmitter: Send + Sync {
+    fn submit_resolve<'a>(
+        &'a self,
+        pending_tx: &'a PendingTransaction,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = RelayerResult<H256>> + Send + 'a>>;
+
+    fn submit_execute<'a>(
+        &'a self,
+        pending_tx: &'a PendingTransaction,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = RelayerResult<H256>> + Send + 'a>>;
+
+    fn submit_expire_group<'a>(
+        &'a self,
+        chain_id: u64,
+        group_id: &'a [u8; 32],
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = RelayerResult<H256>> + Send + 'a>>;
+}
+
 use ethers::prelude::*;
 use ethers::signers::{LocalWallet, Signer};
 use ethers::types::transaction::eip2718::TypedTransaction;
@@ -18,8 +37,31 @@ use tracing::{error, info, warn};
 
 /// ABI-encode `resolve_dependency(bytes32)`.
 pub fn encode_resolve_dependency(tx_id: &[u8; 32]) -> Vec<u8> {
-    let mut data = crate::events::resolve_dependency_selector().to_vec();
-    data.extend_from_slice(tx_id);
+    encode_calldata(
+        &crate::events::selector("resolve_dependency(bytes32)"),
+        tx_id,
+    )
+}
+
+/// ABI-encode `mark_transaction_executed(bytes32)`.
+pub fn encode_mark_transaction_executed(tx_id: &[u8; 32]) -> Vec<u8> {
+    encode_calldata(
+        &crate::events::selector("mark_transaction_executed(bytes32)"),
+        tx_id,
+    )
+}
+
+/// ABI-encode `expire_swap_group(bytes32)`.
+pub fn encode_expire_swap_group(group_id: &[u8; 32]) -> Vec<u8> {
+    encode_calldata(
+        &crate::events::selector("expire_swap_group(bytes32)"),
+        group_id,
+    )
+}
+
+fn encode_calldata(selector: &[u8; 4], arg: &[u8; 32]) -> Vec<u8> {
+    let mut data = selector.to_vec();
+    data.extend_from_slice(arg);
     data
 }
 
@@ -37,6 +79,30 @@ pub struct TransactionSender {
     wallet: LocalWallet,
     /// Configuration
     config: RelayerConfig,
+}
+
+impl TxSubmitter for TransactionSender {
+    fn submit_resolve<'a>(
+        &'a self,
+        pending_tx: &'a PendingTransaction,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = RelayerResult<H256>> + Send + 'a>> {
+        Box::pin(async move { self.submit_resolve(pending_tx).await })
+    }
+
+    fn submit_execute<'a>(
+        &'a self,
+        pending_tx: &'a PendingTransaction,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = RelayerResult<H256>> + Send + 'a>> {
+        Box::pin(async move { self.submit_execute(pending_tx).await })
+    }
+
+    fn submit_expire_group<'a>(
+        &'a self,
+        chain_id: u64,
+        group_id: &'a [u8; 32],
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = RelayerResult<H256>> + Send + 'a>> {
+        Box::pin(async move { self.submit_expire_group(chain_id, group_id).await })
+    }
 }
 
 impl TransactionSender {
@@ -92,83 +158,56 @@ impl TransactionSender {
         ))
     }
 
-    /// Submit a resolve_dependency transaction
+    /// Submit a resolve_dependency transaction to the chain the leg is buffered on.
     pub async fn submit_resolve(&self, pending_tx: &PendingTransaction) -> RelayerResult<H256> {
-        let chain_id = pending_tx.target_chain;
+        let chain_id = pending_tx.origin_chain;
+        let data = encode_resolve_dependency(&pending_tx.tx_id);
+        self.submit_calldata(chain_id, &pending_tx.tx_id, data)
+            .await
+    }
+
+    /// Submit a mark_transaction_executed(bytes32) call.
+    pub async fn submit_execute(&self, pending_tx: &PendingTransaction) -> RelayerResult<H256> {
+        let chain_id = pending_tx.origin_chain;
+        let data = encode_mark_transaction_executed(&pending_tx.tx_id);
+        self.submit_calldata(chain_id, &pending_tx.tx_id, data)
+            .await
+    }
+
+    /// Submit an expire_swap_group(bytes32) call.
+    pub async fn submit_expire_group(
+        &self,
+        chain_id: u64,
+        group_id: &[u8; 32],
+    ) -> RelayerResult<H256> {
+        let data = encode_expire_swap_group(group_id);
+        self.submit_calldata(chain_id, group_id, data).await
+    }
+
+    async fn submit_calldata(
+        &self,
+        chain_id: u64,
+        record_id: &[u8; 32],
+        data: Vec<u8>,
+    ) -> RelayerResult<H256> {
         let provider = self.chain_manager.get_provider(chain_id)?;
 
-        // Get nonce
         let nonce = self.nonce_manager.get_nonce(chain_id).await?;
-
-        // Estimate gas
         let gas_limit = self.gas_estimator.estimate_resolve_gas(&provider).await?;
         let gas_price = self.gas_estimator.get_gas_price(&provider).await?;
+        let tx = build_call_tx(&provider, data, nonce, gas_limit, &gas_price)?;
 
-        // Build transaction
-        let tx =
-            self.build_resolve_tx(&provider, &pending_tx.tx_id, nonce, gas_limit, &gas_price)?;
-
-        // Sign and send with retry
         let tx_hash = self.send_with_retry(chain_id, tx, nonce).await?;
 
-        // Record submission
         self.nonce_manager
             .mark_pending(chain_id, nonce, &format!("{:?}", tx_hash))
             .await?;
-
         self.state_manager
-            .record_submission(&pending_tx.tx_id, chain_id, &format!("{:?}", tx_hash))
+            .record_submission(record_id, chain_id, &format!("{:?}", tx_hash))
             .await?;
-
         crate::metrics::record_tx_submitted(chain_id);
 
         Ok(tx_hash)
-    }
-
-    /// Build resolve_dependency transaction
-    fn build_resolve_tx(
-        &self,
-        provider: &crate::chain::ChainProvider,
-        tx_id: &[u8; 32],
-        nonce: u64,
-        gas_limit: U256,
-        gas_price: &GasPrice,
-    ) -> RelayerResult<TypedTransaction> {
-        let contract_address: Address = provider
-            .contract_address()
-            .parse()
-            .map_err(|e| RelayerError::Config(format!("Invalid contract address: {}", e)))?;
-
-        let data = encode_resolve_dependency(tx_id);
-
-        let mut tx = TransactionRequest::new()
-            .to(contract_address)
-            .data(data)
-            .nonce(nonce)
-            .gas(gas_limit);
-
-        // Set gas price based on type
-        let typed_tx = match gas_price {
-            GasPrice::Legacy(price) => {
-                tx = tx.gas_price(*price);
-                TypedTransaction::Legacy(tx)
-            }
-            GasPrice::Eip1559 {
-                max_fee_per_gas,
-                max_priority_fee_per_gas,
-            } => {
-                let eip1559_tx = Eip1559TransactionRequest::new()
-                    .to(contract_address)
-                    .data(tx.data.unwrap_or_default())
-                    .nonce(nonce)
-                    .gas(gas_limit)
-                    .max_fee_per_gas(*max_fee_per_gas)
-                    .max_priority_fee_per_gas(*max_priority_fee_per_gas);
-                TypedTransaction::Eip1559(eip1559_tx)
-            }
-        };
-
-        Ok(typed_tx)
     }
 
     /// Send transaction with retry logic
@@ -359,9 +398,53 @@ impl TransactionSender {
     }
 }
 
+/// Build a contract call transaction to the configured buffer contract.
+pub fn build_call_tx(
+    provider: &crate::chain::ChainProvider,
+    data: Vec<u8>,
+    nonce: u64,
+    gas_limit: U256,
+    gas_price: &GasPrice,
+) -> RelayerResult<TypedTransaction> {
+    let contract_address: Address = provider
+        .contract_address()
+        .parse()
+        .map_err(|e| RelayerError::Config(format!("Invalid contract address: {}", e)))?;
+
+    let mut tx = TransactionRequest::new()
+        .to(contract_address)
+        .data(data.clone())
+        .nonce(nonce)
+        .gas(gas_limit);
+
+    let typed_tx = match gas_price {
+        GasPrice::Legacy(price) => {
+            tx = tx.gas_price(*price);
+            TypedTransaction::Legacy(tx)
+        }
+        GasPrice::Eip1559 {
+            max_fee_per_gas,
+            max_priority_fee_per_gas,
+        } => {
+            let eip1559_tx = Eip1559TransactionRequest::new()
+                .to(contract_address)
+                .data(data)
+                .nonce(nonce)
+                .gas(gas_limit)
+                .max_fee_per_gas(*max_fee_per_gas)
+                .max_priority_fee_per_gas(*max_priority_fee_per_gas);
+            TypedTransaction::Eip1559(eip1559_tx)
+        }
+    };
+
+    Ok(typed_tx)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::encode_resolve_dependency;
+    use super::{
+        encode_expire_swap_group, encode_mark_transaction_executed, encode_resolve_dependency,
+    };
 
     #[test]
     fn resolve_dependency_calldata_matches_selector_and_tx_id() {
@@ -371,6 +454,27 @@ mod tests {
         let expected_selector = &ethers::utils::keccak256(b"resolve_dependency(bytes32)")[..4];
         assert_eq!(&calldata[..4], expected_selector);
         assert_eq!(&calldata[4..], &tx_id[..]);
+        assert_eq!(calldata.len(), 36);
+    }
+
+    #[test]
+    fn mark_transaction_executed_calldata_matches_selector_and_tx_id() {
+        let tx_id = [0x11u8; 32];
+        let calldata = encode_mark_transaction_executed(&tx_id);
+        let expected_selector =
+            &ethers::utils::keccak256(b"mark_transaction_executed(bytes32)")[..4];
+        assert_eq!(&calldata[..4], expected_selector);
+        assert_eq!(&calldata[4..], &tx_id[..]);
+        assert_eq!(calldata.len(), 36);
+    }
+
+    #[test]
+    fn expire_swap_group_calldata_matches_selector_and_group_id() {
+        let group_id = [0x99u8; 32];
+        let calldata = encode_expire_swap_group(&group_id);
+        let expected_selector = &ethers::utils::keccak256(b"expire_swap_group(bytes32)")[..4];
+        assert_eq!(&calldata[..4], expected_selector);
+        assert_eq!(&calldata[4..], &group_id[..]);
         assert_eq!(calldata.len(), 36);
     }
 }
