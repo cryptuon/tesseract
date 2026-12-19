@@ -283,24 +283,35 @@ def take_swap_order(order_id: bytes32, fill_amount: uint256) -> bytes32:
     assert fill_amount > 0, "Invalid fill amount"
     assert fill_amount <= remaining_offer, "Fill exceeds remaining"
 
-    # Proportional want amount
-    fill_want_amount: uint256 = (fill_amount * order.want_amount) / order.offer_amount
+    # Reject a fill too small to be worth one unit of the want token, unless
+    # it is the fill that completes the order (so dust can still be closed).
+    completes_order: bool = order.filled_offer_amount + fill_amount == order.offer_amount
+    if not completes_order:
+        assert (fill_amount * order.want_amount) / order.offer_amount > 0, "Fill too small"
 
-    # Check slippage for partial fill
-    proportional_min: uint256 = (fill_amount * order.min_receive_amount) / order.offer_amount
-    assert fill_want_amount >= proportional_min, "Slippage exceeded"
+    # Want amount owed, rounded in the maker's favour.
+    # There is no separate slippage check: every fill is priced at the order's
+    # fixed rate rounded up, so the maker always receives at least the
+    # proportional want amount (and so at least the proportional
+    # min_receive_amount), and the taker can read the exact amount from
+    # calculate_expected_receive before committing.
+    fill_want_amount: uint256 = self._fill_want_amount(order, fill_amount)
+    assert fill_want_amount > 0, "Fill too small"
 
     # Check partial fill limits
     fill_count: uint256 = self.order_fill_count[order_id]
     assert fill_count < MAX_FILLS_PER_ORDER, "Too many fills"
 
-    # Create fill record
+    # Create fill record. The fill index makes the id unique even for identical
+    # fills by the same taker in the same block.
     fill_id: bytes32 = keccak256(concat(
         order_id,
         convert(msg.sender, bytes32),
         convert(fill_amount, bytes32),
-        convert(block.timestamp, bytes32)
+        convert(block.timestamp, bytes32),
+        convert(fill_count, bytes32)
     ))
+    assert self.fills[fill_id].order_id == empty(bytes32), "Fill id exists"
 
     self.fills[fill_id] = Fill({
         fill_id: fill_id,
@@ -324,6 +335,26 @@ def take_swap_order(order_id: bytes32, fill_amount: uint256) -> bytes32:
     log SwapFillCreated(order_id, fill_id, msg.sender, fill_amount, fill_want_amount)
 
     return fill_id
+
+
+@view
+@internal
+def _fill_want_amount(order: SwapOrder, fill_amount: uint256) -> uint256:
+    """
+    Want amount owed for `fill_amount` of the offer.
+
+    Rounded up, so rounding favours the maker, and capped at what is still
+    owed. The fill that completes the order owes exactly the rest, so the fills
+    of an order add up to `want_amount`.
+    """
+    remaining_want: uint256 = order.want_amount - order.filled_want_amount
+    if order.filled_offer_amount + fill_amount == order.offer_amount:
+        return remaining_want
+
+    rounded_up: uint256 = (
+        fill_amount * order.want_amount + order.offer_amount - 1
+    ) / order.offer_amount
+    return min(rounded_up, remaining_want)
 
 
 @external
@@ -471,8 +502,8 @@ def calculate_expected_receive(order_id: bytes32, fill_amount: uint256) -> uint2
     order: SwapOrder = self.orders[order_id]
     assert order.state != empty(SwapState), "Order not found"
 
-    # Proportional calculation
-    return (fill_amount * order.want_amount) / order.offer_amount
+    # Same amount take_swap_order would record for this fill
+    return self._fill_want_amount(order, fill_amount)
 
 
 @view
