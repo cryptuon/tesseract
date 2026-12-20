@@ -290,13 +290,17 @@ def take_swap_order(order_id: bytes32, fill_amount: uint256) -> bytes32:
         assert (fill_amount * order.want_amount) / order.offer_amount > 0, "Fill too small"
 
     # Want amount owed, rounded in the maker's favour.
-    # There is no separate slippage check: every fill is priced at the order's
-    # fixed rate rounded up, so the maker always receives at least the
-    # proportional want amount (and so at least the proportional
-    # min_receive_amount), and the taker can read the exact amount from
+    # There is no separate slippage check: the running total owed is the
+    # order's fixed rate applied to everything filled so far, rounded up, so
+    # after every fill the maker has received at least the proportional want
+    # amount (and so at least the proportional min_receive_amount) and never
+    # more than one unit above it. The taker can read the exact amount from
     # calculate_expected_receive before committing.
     fill_want_amount: uint256 = self._fill_want_amount(order, fill_amount)
-    assert fill_want_amount > 0, "Fill too small"
+    if not completes_order:
+        # The completing fill may owe 0 when earlier rounding already paid
+        # for it; any other fill must pay something.
+        assert fill_want_amount > 0, "Fill too small"
 
     # Check partial fill limits
     fill_count: uint256 = self.order_fill_count[order_id]
@@ -343,18 +347,18 @@ def _fill_want_amount(order: SwapOrder, fill_amount: uint256) -> uint256:
     """
     Want amount owed for `fill_amount` of the offer.
 
-    Rounded up, so rounding favours the maker, and capped at what is still
-    owed. The fill that completes the order owes exactly the rest, so the fills
-    of an order add up to `want_amount`.
+    The total owed after this fill is the order's rate applied to everything
+    filled so far, rounded up; this fill owes the difference from what earlier
+    fills paid. Rounding the running total, not each fill, keeps the total
+    within one unit of the fair amount, and the fill that completes the order
+    owes exactly `want_amount - filled_want_amount`, so the fills of an order
+    add up to `want_amount`.
     """
-    remaining_want: uint256 = order.want_amount - order.filled_want_amount
-    if order.filled_offer_amount + fill_amount == order.offer_amount:
-        return remaining_want
-
-    rounded_up: uint256 = (
-        fill_amount * order.want_amount + order.offer_amount - 1
+    owed_after: uint256 = (
+        (order.filled_offer_amount + fill_amount) * order.want_amount
+        + order.offer_amount - 1
     ) / order.offer_amount
-    return min(rounded_up, remaining_want)
+    return owed_after - order.filled_want_amount
 
 
 @external

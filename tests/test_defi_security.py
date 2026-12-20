@@ -627,22 +627,52 @@ def take_twice(coordinator: address, order_id: bytes32, fill_amount: uint256):
         assert order[14] == 2  # filled_want_amount
 
     def test_fills_add_up_to_the_want_amount(self, swap_contract, owner, w3):
-        """The fill that completes the order owes exactly what is left."""
+        """The running total is rounded up, and the fills add up to want_amount."""
         # 3 offer for 10 want: each unit is worth 3.33 want units
         order_id = self._create_order(swap_contract, owner, w3, b"add_up", 3, 10)
         taker = w3.eth.accounts[1]
 
         swap_contract.functions.take_swap_order(order_id, 1).transact({"from": taker})
+        order = swap_contract.functions.get_order(order_id).call()
+        assert order[14] == 4  # ceil(3.33)
+
         swap_contract.functions.take_swap_order(order_id, 1).transact({"from": taker})
         order = swap_contract.functions.get_order(order_id).call()
-        assert order[14] == 8  # 4 + 4, each rounded up
+        assert order[14] == 7  # ceil(6.67): this fill owes 3
 
         assert (
-            swap_contract.functions.calculate_expected_receive(order_id, 1).call() == 2
+            swap_contract.functions.calculate_expected_receive(order_id, 1).call() == 3
         )
         swap_contract.functions.take_swap_order(order_id, 1).transact({"from": taker})
 
         order = swap_contract.functions.get_order(order_id).call()
         assert order[13] == 3  # filled_offer_amount
         assert order[14] == 10  # filled_want_amount equals want_amount
+        assert order[12] == 4  # MATCHED state
+
+    def test_order_completes_when_rounding_would_use_up_want_amount(
+        self, swap_contract, owner, w3
+    ):
+        """3 offer for 4 want: three fills of 1 complete the order at exactly 4.
+
+        Rounding each fill up on its own would charge 2 + 2 and leave nothing
+        to pay for the last unit, so the order could never complete.
+        """
+        order_id = self._create_order(swap_contract, owner, w3, b"three_for_four", 3, 4)
+        taker = w3.eth.accounts[1]
+
+        recorded = []
+        for _ in range(3):
+            tx_hash = swap_contract.functions.take_swap_order(order_id, 1).transact(
+                {"from": taker}
+            )
+            receipt = w3.eth.wait_for_transaction_receipt(tx_hash)
+            (event,) = swap_contract.events.SwapFillCreated().process_receipt(receipt)
+            fill = swap_contract.functions.get_fill(event.args.fill_id).call()
+            recorded.append(fill[4])  # want_amount_filled
+
+        assert recorded == [2, 1, 1]  # ceil(1.33), ceil(2.67) - 2, 4 - 3
+        order = swap_contract.functions.get_order(order_id).call()
+        assert order[13] == 3  # filled_offer_amount
+        assert order[14] == 4  # filled_want_amount equals want_amount
         assert order[12] == 4  # MATCHED state
