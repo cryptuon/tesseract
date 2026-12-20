@@ -279,6 +279,153 @@ class TestSwapGroups:
         assert ready == 0
         assert all_ready is False
 
+    @staticmethod
+    def _buffer_grouped_legs(contract, w3, sender, swap_group_id, names):
+        """Buffer one plain leg per name and add each to the swap group."""
+        origin = "0x1111111111111111111111111111111111111111"
+        target = "0x2222222222222222222222222222222222222222"
+        tx_ids = []
+        for name in names:
+            ts = w3.eth.get_block("latest").timestamp + 1
+            tx_id = keccak(name)
+            contract.functions.buffer_transaction(
+                tx_id, origin, target, b"payload", bytes(32), ts
+            ).transact({"from": sender})
+            contract.functions.add_to_swap_group(tx_id, swap_group_id).transact(
+                {"from": sender}
+            )
+            tx_ids.append(tx_id)
+        return tx_ids
+
+    def test_execute_grouped_leg_requires_whole_group_ready(
+        self, defi_contract, operator, w3
+    ):
+        """A grouped leg cannot be executed while another leg is still BUFFERED."""
+        swap_group_id = keccak(b"execute_group")
+        leg_1, leg_2 = self._buffer_grouped_legs(
+            defi_contract, w3, operator, swap_group_id, [b"exec_leg_1", b"exec_leg_2"]
+        )
+        w3.testing.mine(2)  # MIN_RESOLUTION_DELAY
+        defi_contract.functions.resolve_dependency(leg_1).transact({"from": operator})
+
+        with pytest.raises(Exception) as exc_info:
+            defi_contract.functions.mark_transaction_executed(leg_1).transact(
+                {"from": operator}
+            )
+        assert "swap group not ready" in str(exc_info.value).lower()
+        assert defi_contract.functions.get_transaction_state(leg_1).call() == 4
+
+        defi_contract.functions.resolve_dependency(leg_2).transact({"from": operator})
+        defi_contract.functions.mark_transaction_executed(leg_1).transact(
+            {"from": operator}
+        )
+        defi_contract.functions.mark_transaction_executed(leg_2).transact(
+            {"from": operator}
+        )
+        assert defi_contract.functions.get_transaction_state(leg_1).call() == 8
+        assert defi_contract.functions.get_transaction_state(leg_2).call() == 8
+
+    def test_expire_swap_group_resets_ready_count(self, defi_contract, operator, w3):
+        """Expiring a fully ready group leaves no legs counted as ready."""
+        swap_group_id = keccak(b"expire_group")
+        legs = self._buffer_grouped_legs(
+            defi_contract, w3, operator, swap_group_id, [b"exp_leg_1", b"exp_leg_2"]
+        )
+        w3.testing.mine(2)  # MIN_RESOLUTION_DELAY
+        for leg in legs:
+            defi_contract.functions.resolve_dependency(leg).transact({"from": operator})
+        status = defi_contract.functions.get_swap_group_status(swap_group_id).call()
+        assert tuple(status) == (2, 2, True)
+
+        # Move past the 30 second coordination window
+        w3.testing.timeTravel(w3.eth.get_block("latest").timestamp + 60)
+        defi_contract.functions.expire_swap_group(swap_group_id).transact(
+            {"from": operator}
+        )
+
+        for leg in legs:
+            assert defi_contract.functions.get_transaction_state(leg).call() == 32
+        total, ready, all_ready = defi_contract.functions.get_swap_group_status(
+            swap_group_id
+        ).call()
+        assert (total, ready, all_ready) == (2, 0, False)
+
+    def test_only_group_creator_or_owner_can_add_legs(
+        self, defi_contract, owner, operator, resolver, w3
+    ):
+        """Another BUFFER_ROLE holder cannot add legs to someone else's group."""
+        BUFFER_ROLE = Web3.keccak(text="BUFFER_ROLE")
+        other_operator = resolver
+        defi_contract.functions.grant_role(BUFFER_ROLE, other_operator).transact(
+            {"from": owner}
+        )
+        defi_contract.functions.grant_role(BUFFER_ROLE, owner).transact({"from": owner})
+
+        swap_group_id = keccak(b"owned_group")
+        origin = "0x1111111111111111111111111111111111111111"
+        target = "0x2222222222222222222222222222222222222222"
+        future_ts = w3.eth.get_block("latest").timestamp + 60
+
+        defi_contract.functions.buffer_transaction_with_commitment(
+            keccak(b"owned_leg_1"),
+            origin,
+            target,
+            keccak(b"c1"),
+            bytes(32),
+            future_ts,
+            swap_group_id,
+            operator,
+        ).transact({"from": operator})
+        assert (
+            defi_contract.functions.swap_group_creator(swap_group_id).call() == operator
+        )
+
+        # Another operator can neither buffer into the group ...
+        with pytest.raises(Exception) as exc_info:
+            defi_contract.functions.buffer_transaction_with_commitment(
+                keccak(b"intruder_leg_1"),
+                target,
+                origin,
+                keccak(b"c2"),
+                bytes(32),
+                future_ts,
+                swap_group_id,
+                other_operator,
+            ).transact({"from": other_operator})
+        assert "not swap group creator" in str(exc_info.value).lower()
+
+        # ... nor add an existing transaction to it
+        intruder_tx = keccak(b"intruder_leg_2")
+        defi_contract.functions.buffer_transaction(
+            intruder_tx, target, origin, b"payload", bytes(32), future_ts
+        ).transact({"from": other_operator})
+        with pytest.raises(Exception) as exc_info:
+            defi_contract.functions.add_to_swap_group(
+                intruder_tx, swap_group_id
+            ).transact({"from": other_operator})
+        assert "not swap group creator" in str(exc_info.value).lower()
+        assert defi_contract.functions.swap_group_count(swap_group_id).call() == 1
+
+        # The creator and the owner can
+        defi_contract.functions.buffer_transaction_with_commitment(
+            keccak(b"owned_leg_2"),
+            target,
+            origin,
+            keccak(b"c3"),
+            bytes(32),
+            future_ts,
+            swap_group_id,
+            operator,
+        ).transact({"from": operator})
+        owner_tx = keccak(b"owner_leg")
+        defi_contract.functions.buffer_transaction(
+            owner_tx, origin, target, b"payload", bytes(32), future_ts
+        ).transact({"from": owner})
+        defi_contract.functions.add_to_swap_group(owner_tx, swap_group_id).transact(
+            {"from": owner}
+        )
+        assert defi_contract.functions.swap_group_count(swap_group_id).call() == 3
+
 
 class TestRefundMechanism:
     """Test refund mechanism for expired/failed transactions."""
