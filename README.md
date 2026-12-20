@@ -21,7 +21,7 @@ Agents, intent solvers and DeFi protocols increasingly act across several L2s in
 
 What the contracts do today, and what they do not:
 
-- **Swap groups.** Legs share a `swap_group_id` (up to 4 legs per group on one buffer). `expire_swap_group` marks every unfinished leg in a group as expired once any leg passes its deadline. Groups are tracked per contract, so linking legs on *different* rollups is the relayer's job.
+- **Swap groups.** Legs share a `swap_group_id` (up to 4 legs per group on one buffer). Only the account that added the first leg (or the owner) can add more legs, and a grouped leg can only be marked executed once every leg of its group is ready. `expire_swap_group` marks every unfinished leg in a group as expired once any leg passes its deadline, and those legs no longer count as ready. Groups are tracked per contract, so linking legs on *different* rollups is the relayer's job.
 - **Commit-reveal.** A leg can be buffered as `keccak(payload ‖ secret)` and revealed later, so the payload bytes are not visible at buffering time. The contract stores the payload; it does not execute it, and the commitment is not yet bound to the tx id or chain ([#9](https://github.com/cryptuon/tesseract/issues/9)).
 - **Resolution delay.** `resolve_dependency` requires at least 2 blocks (`MIN_RESOLUTION_DELAY`) after buffering, so buffering and resolving cannot happen in the same block.
 - **Trust model.** Accounts holding `RESOLVE_ROLE` decide when a leg is ready or executed. There is no bridge multisig, but there is also no cross-rollup proof yet, so the relayer operator is trusted for cross-chain atomicity. Refunds are state changes (`REFUNDED`); the buffer holds no funds. See the RFC discussion on the trust model.
