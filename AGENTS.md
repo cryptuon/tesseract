@@ -60,4 +60,4 @@ The compiler is pinned to Vyper 0.3.10 (`vyper>=0.3.10,<0.4.0` in `pyproject.tom
 - Look for issues labelled [`agent-ready`](https://github.com/cryptuon/tesseract/issues?q=is%3Aissue+is%3Aopen+label%3Aagent-ready): they name the files involved and list "Done when" criteria.
 - All open work is on the roadmap board: https://github.com/orgs/cryptuon/projects/1
 - Comment on the issue to claim it, keep the PR to one issue, and link it with `Fixes #N`.
-- See `CONTRIBUTING.md` for the PR flow and `SECURITY.md` for reporting vulnerabilities.
+- See `CONTRIBUTING.md` for the PR flow and `SECURITY.md` for reporting vulnerabilities (public issues with the `security` label by default; private reporting when a finding must stay private).
