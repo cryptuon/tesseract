@@ -383,7 +383,7 @@ See [Production Checklist](docs/PRODUCTION_DEPLOYMENT_CHECKLIST.md) for complete
 - **Monitoring**: Prometheus metrics + Grafana dashboards + PagerDuty alerts
 - **Multi-RPC Failover**: Automatic provider switching on failures
 
-**Security audit status**: not audited. Report vulnerabilities privately, see [SECURITY.md](SECURITY.md).
+**Security audit status**: not audited. Report findings as public issues with the `security` label, or privately when they must stay private; see [SECURITY.md](SECURITY.md).
 
 See [Security Guidelines](docs/SECURITY_GUIDELINES.md) for detailed information.
 
