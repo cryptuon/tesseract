@@ -230,7 +230,8 @@ impl CoordinationEngine {
     }
 
     /// Handle new buffered transaction
-    async fn handle_transaction_buffered(
+    #[allow(clippy::too_many_arguments)]
+async fn handle_transaction_buffered(
         &self,
         origin_chain: u64,
         tx_id: [u8; 32],
