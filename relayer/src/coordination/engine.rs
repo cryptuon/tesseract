@@ -174,12 +174,12 @@ impl CoordinationEngine {
             }
 
             ContractEvent::TransactionFailed {
-              chain_id,
-              block_number,
-              tx_hash,
-              tx_id,
-              reason,
-              ..
+                chain_id,
+                block_number,
+                tx_hash,
+                tx_id,
+                reason,
+                ..
             } => {
                 self.dependency_graph.mark_failed(&tx_id).await;
                 warn!(
@@ -231,7 +231,7 @@ impl CoordinationEngine {
 
     /// Handle new buffered transaction
     #[allow(clippy::too_many_arguments)]
-async fn handle_transaction_buffered(
+    async fn handle_transaction_buffered(
         &self,
         origin_chain: u64,
         tx_id: [u8; 32],
@@ -454,6 +454,10 @@ async fn process_chain_actions(
             Ok(tx_hash) => {
                 dependency_graph.mark_resolve_submitted(&tx.tx_id).await;
                 info!(
+                    event = "transaction_submitted",
+                    tx_id = %hex::encode(tx.tx_id),
+                    chain = chain_id,
+                    tx_hash = %tx_hash,
                     "Submitted resolve for {} on chain {}: {:?}",
                     hex::encode(tx.tx_id),
                     chain_id,
@@ -463,12 +467,20 @@ async fn process_chain_actions(
             Err(e) => {
                 if e.is_retryable() {
                     warn!(
+                        event = "transaction_submission_retry",
+                        tx_id = %hex::encode(tx.tx_id),
+                        chain = chain_id,
+                        error = %e,
                         "Retryable resolve submit for {}: {}",
                         hex::encode(tx.tx_id),
                         e
                     );
                 } else {
                     error!(
+                        event = "transaction_submission_failed",
+                        tx_id = %hex::encode(tx.tx_id),
+                        chain = chain_id,
+                        error = %e,
                         "Failed to submit resolve for {}: {}",
                         hex::encode(tx.tx_id),
                         e
@@ -486,6 +498,10 @@ async fn process_chain_actions(
             Ok(tx_hash) => {
                 dependency_graph.mark_execute_submitted(&tx.tx_id).await;
                 info!(
+                    event = "transaction_submitted",
+                    tx_id = %hex::encode(tx.tx_id),
+                    chain = chain_id,
+                    tx_hash = %tx_hash,
                     "Submitted execute for {} on chain {}: {:?}",
                     hex::encode(tx.tx_id),
                     chain_id,
@@ -495,12 +511,20 @@ async fn process_chain_actions(
             Err(e) => {
                 if e.is_retryable() {
                     warn!(
+                        event = "transaction_submission_retry",
+                        tx_id = %hex::encode(tx.tx_id),
+                        chain = chain_id,
+                        error = %e,
                         "Retryable execute submit for {}: {}",
                         hex::encode(tx.tx_id),
                         e
                     );
                 } else {
                     error!(
+                        event = "transaction_submission_failed",
+                        tx_id = %hex::encode(tx.tx_id),
+                        chain = chain_id,
+                        error = %e,
                         "Failed to submit execute for {}: {}",
                         hex::encode(tx.tx_id),
                         e
@@ -523,6 +547,10 @@ async fn process_chain_actions(
                         .mark_group_expired(&group_id, chain_id)
                         .await;
                     info!(
+                        event = "transaction_submitted",
+                        swap_group_id = %hex::encode(group_id),
+                        chain = chain_id,
+                        tx_hash = %tx_hash,
                         "Submitted expire for group {} on chain {}: {:?}",
                         hex::encode(group_id),
                         chain_id,
@@ -532,12 +560,20 @@ async fn process_chain_actions(
                 Err(e) => {
                     if e.is_retryable() {
                         warn!(
+                            event = "transaction_submission_retry",
+                            swap_group_id = %hex::encode(group_id),
+                            chain = chain_id,
+                            error = %e,
                             "Retryable expire submit for group {}: {}",
                             hex::encode(group_id),
                             e
                         );
                     } else {
                         error!(
+                            event = "transaction_submission_failed",
+                            swap_group_id = %hex::encode(group_id),
+                            chain = chain_id,
+                            error = %e,
                             "Failed to submit expire for group {}: {}",
                             hex::encode(group_id),
                             e
