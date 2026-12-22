@@ -4378,6 +4378,7 @@ dependencies = [
  "serde_json",
  "sharded-slab",
  "smallvec",
+ "time",
  "thread_local",
  "tracing",
  "tracing-core",

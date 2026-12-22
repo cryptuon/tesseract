@@ -118,6 +118,16 @@ RUST_LOG=info,tesseract_relayer=debug cargo run --release
 | `DATABASE_URL` | PostgreSQL connection string | Yes |
 | `TESSERACT_CONFIG` | Path to config file | No (default: `config/default.toml`) |
 | `RUST_LOG` | Logging level | No |
+| `RELAYER_LOG_FORMAT` | `text` or `json` logs (JSON includes flattened event fields and RFC 3339 UTC timestamps) | No (default: `text`) |
+
+Production ECS tasks use JSON logs. For example, this CloudWatch Logs Insights
+query lists the newest submitted transactions:
+
+```text
+fields @timestamp, chain, tx_id, tx_hash, message
+| filter event = "transaction_submitted"
+| sort @timestamp desc
+```
 
 ### Chain Configuration
 
