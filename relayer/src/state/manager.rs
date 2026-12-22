@@ -248,12 +248,14 @@ impl StateManager {
     pub async fn store_pending_transaction(&self, tx: &PendingTransaction) -> RelayerResult<()> {
         let state_str = match tx.state {
             crate::coordination::dependency::TransactionState::Buffered => "buffered",
-            crate::coordination::dependency::TransactionState::DependencyPending => {
-                "dependency_pending"
+            crate::coordination::dependency::TransactionState::ResolveSubmitted => {
+                "resolve_submitted"
             }
             crate::coordination::dependency::TransactionState::Ready => "ready",
-            crate::coordination::dependency::TransactionState::Submitted => "submitted",
-            crate::coordination::dependency::TransactionState::Finalized => "finalized",
+            crate::coordination::dependency::TransactionState::ExecuteSubmitted => {
+                "execute_submitted"
+            }
+            crate::coordination::dependency::TransactionState::Executed => "executed",
             crate::coordination::dependency::TransactionState::Failed => "failed",
             crate::coordination::dependency::TransactionState::Expired => "expired",
         };
@@ -316,11 +318,18 @@ impl StateManager {
                 let state_str: String = row.get("state");
                 let state = match state_str.as_str() {
                     "buffered" => crate::coordination::dependency::TransactionState::Buffered,
-                    "dependency_pending" => {
-                        crate::coordination::dependency::TransactionState::DependencyPending
+                    "resolve_submitted" | "submitted" | "dependency_pending" => {
+                        crate::coordination::dependency::TransactionState::ResolveSubmitted
                     }
                     "ready" => crate::coordination::dependency::TransactionState::Ready,
-                    "submitted" => crate::coordination::dependency::TransactionState::Submitted,
+                    "execute_submitted" => {
+                        crate::coordination::dependency::TransactionState::ExecuteSubmitted
+                    }
+                    "executed" | "finalized" => {
+                        crate::coordination::dependency::TransactionState::Executed
+                    }
+                    "failed" => crate::coordination::dependency::TransactionState::Failed,
+                    "expired" => crate::coordination::dependency::TransactionState::Expired,
                     _ => crate::coordination::dependency::TransactionState::Buffered,
                 };
 
@@ -332,6 +341,11 @@ impl StateManager {
                     swap_group_id,
                     state,
                     created_at: row.get::<i64, _>("created_at") as u64,
+                    creation_block: 0,
+                    expiry: 0,
+                    swap_group_total: 0,
+                    needs_reveal: false,
+                    revealed: false,
                 }
             })
             .collect();

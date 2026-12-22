@@ -61,9 +61,16 @@ Use clear, descriptive messages, for example:
 
 ## Security
 
-Never report vulnerabilities in public issues. See [SECURITY.md](SECURITY.md): use GitHub private vulnerability reporting, or email contact@cryptuon.com as a fallback.
+Security findings go in public issues with the `security` label by default (findings are public on purpose while Tesseract is pre-launch). See [SECURITY.md](SECURITY.md) for the private option: GitHub private vulnerability reporting, or contact@cryptuon.com.
 
 Never commit private keys, funded-account mnemonics, RPC URLs containing API keys, or `.env` files.
+
+## Releasing
+
+Maintainers only. Move the `[Unreleased]` entries in `CHANGELOG.md` under a new `## [X.Y.Z] - YYYY-MM-DD` heading, bump the version in `pyproject.toml` (and `relayer/Cargo.toml` if the relayer changed), and merge that to `main`.
+Then tag the merge commit `vX.Y.Z` and push the tag (`git tag vX.Y.Z && git push origin vX.Y.Z`).
+The release workflow creates the GitHub Release with that `CHANGELOG.md` section as its notes, and fails if the section is missing.
+`testnet-*` tags are separate and still trigger the testnet deployment.
 
 ## Code of conduct
 

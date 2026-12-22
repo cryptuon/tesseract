@@ -14,6 +14,7 @@ They work correctly on real networks (testnets/mainnet) and with other EVM backe
 from pathlib import Path
 
 import pytest
+from eth_tester.exceptions import TransactionFailed
 from eth_utils import keccak
 from vyper import compile_code
 from web3 import Web3
@@ -278,6 +279,153 @@ class TestSwapGroups:
         assert ready == 0
         assert all_ready is False
 
+    @staticmethod
+    def _buffer_grouped_legs(contract, w3, sender, swap_group_id, names):
+        """Buffer one plain leg per name and add each to the swap group."""
+        origin = "0x1111111111111111111111111111111111111111"
+        target = "0x2222222222222222222222222222222222222222"
+        tx_ids = []
+        for name in names:
+            ts = w3.eth.get_block("latest").timestamp + 1
+            tx_id = keccak(name)
+            contract.functions.buffer_transaction(
+                tx_id, origin, target, b"payload", bytes(32), ts
+            ).transact({"from": sender})
+            contract.functions.add_to_swap_group(tx_id, swap_group_id).transact(
+                {"from": sender}
+            )
+            tx_ids.append(tx_id)
+        return tx_ids
+
+    def test_execute_grouped_leg_requires_whole_group_ready(
+        self, defi_contract, operator, w3
+    ):
+        """A grouped leg cannot be executed while another leg is still BUFFERED."""
+        swap_group_id = keccak(b"execute_group")
+        leg_1, leg_2 = self._buffer_grouped_legs(
+            defi_contract, w3, operator, swap_group_id, [b"exec_leg_1", b"exec_leg_2"]
+        )
+        w3.testing.mine(2)  # MIN_RESOLUTION_DELAY
+        defi_contract.functions.resolve_dependency(leg_1).transact({"from": operator})
+
+        with pytest.raises(Exception) as exc_info:
+            defi_contract.functions.mark_transaction_executed(leg_1).transact(
+                {"from": operator}
+            )
+        assert "swap group not ready" in str(exc_info.value).lower()
+        assert defi_contract.functions.get_transaction_state(leg_1).call() == 4
+
+        defi_contract.functions.resolve_dependency(leg_2).transact({"from": operator})
+        defi_contract.functions.mark_transaction_executed(leg_1).transact(
+            {"from": operator}
+        )
+        defi_contract.functions.mark_transaction_executed(leg_2).transact(
+            {"from": operator}
+        )
+        assert defi_contract.functions.get_transaction_state(leg_1).call() == 8
+        assert defi_contract.functions.get_transaction_state(leg_2).call() == 8
+
+    def test_expire_swap_group_resets_ready_count(self, defi_contract, operator, w3):
+        """Expiring a fully ready group leaves no legs counted as ready."""
+        swap_group_id = keccak(b"expire_group")
+        legs = self._buffer_grouped_legs(
+            defi_contract, w3, operator, swap_group_id, [b"exp_leg_1", b"exp_leg_2"]
+        )
+        w3.testing.mine(2)  # MIN_RESOLUTION_DELAY
+        for leg in legs:
+            defi_contract.functions.resolve_dependency(leg).transact({"from": operator})
+        status = defi_contract.functions.get_swap_group_status(swap_group_id).call()
+        assert tuple(status) == (2, 2, True)
+
+        # Move past the 30 second coordination window
+        w3.testing.timeTravel(w3.eth.get_block("latest").timestamp + 60)
+        defi_contract.functions.expire_swap_group(swap_group_id).transact(
+            {"from": operator}
+        )
+
+        for leg in legs:
+            assert defi_contract.functions.get_transaction_state(leg).call() == 32
+        total, ready, all_ready = defi_contract.functions.get_swap_group_status(
+            swap_group_id
+        ).call()
+        assert (total, ready, all_ready) == (2, 0, False)
+
+    def test_only_group_creator_or_owner_can_add_legs(
+        self, defi_contract, owner, operator, resolver, w3
+    ):
+        """Another BUFFER_ROLE holder cannot add legs to someone else's group."""
+        BUFFER_ROLE = Web3.keccak(text="BUFFER_ROLE")
+        other_operator = resolver
+        defi_contract.functions.grant_role(BUFFER_ROLE, other_operator).transact(
+            {"from": owner}
+        )
+        defi_contract.functions.grant_role(BUFFER_ROLE, owner).transact({"from": owner})
+
+        swap_group_id = keccak(b"owned_group")
+        origin = "0x1111111111111111111111111111111111111111"
+        target = "0x2222222222222222222222222222222222222222"
+        future_ts = w3.eth.get_block("latest").timestamp + 60
+
+        defi_contract.functions.buffer_transaction_with_commitment(
+            keccak(b"owned_leg_1"),
+            origin,
+            target,
+            keccak(b"c1"),
+            bytes(32),
+            future_ts,
+            swap_group_id,
+            operator,
+        ).transact({"from": operator})
+        assert (
+            defi_contract.functions.swap_group_creator(swap_group_id).call() == operator
+        )
+
+        # Another operator can neither buffer into the group ...
+        with pytest.raises(Exception) as exc_info:
+            defi_contract.functions.buffer_transaction_with_commitment(
+                keccak(b"intruder_leg_1"),
+                target,
+                origin,
+                keccak(b"c2"),
+                bytes(32),
+                future_ts,
+                swap_group_id,
+                other_operator,
+            ).transact({"from": other_operator})
+        assert "not swap group creator" in str(exc_info.value).lower()
+
+        # ... nor add an existing transaction to it
+        intruder_tx = keccak(b"intruder_leg_2")
+        defi_contract.functions.buffer_transaction(
+            intruder_tx, target, origin, b"payload", bytes(32), future_ts
+        ).transact({"from": other_operator})
+        with pytest.raises(Exception) as exc_info:
+            defi_contract.functions.add_to_swap_group(
+                intruder_tx, swap_group_id
+            ).transact({"from": other_operator})
+        assert "not swap group creator" in str(exc_info.value).lower()
+        assert defi_contract.functions.swap_group_count(swap_group_id).call() == 1
+
+        # The creator and the owner can
+        defi_contract.functions.buffer_transaction_with_commitment(
+            keccak(b"owned_leg_2"),
+            target,
+            origin,
+            keccak(b"c3"),
+            bytes(32),
+            future_ts,
+            swap_group_id,
+            operator,
+        ).transact({"from": operator})
+        owner_tx = keccak(b"owner_leg")
+        defi_contract.functions.buffer_transaction(
+            owner_tx, origin, target, b"payload", bytes(32), future_ts
+        ).transact({"from": owner})
+        defi_contract.functions.add_to_swap_group(owner_tx, swap_group_id).transact(
+            {"from": owner}
+        )
+        assert defi_contract.functions.swap_group_count(swap_group_id).call() == 3
+
 
 class TestRefundMechanism:
     """Test refund mechanism for expired/failed transactions."""
@@ -524,3 +672,154 @@ class TestAtomicSwapCoordinator:
         swap_contract.functions.cancel_order(order_id).transact({"from": owner})
 
         assert swap_contract.functions.is_order_fillable(order_id).call() is False
+
+    def _create_order(self, swap_contract, owner, w3, name, offer_amount, want_amount):
+        """Create an open order with the given amounts and return its id."""
+        order_id = keccak(name)
+        deadline = w3.eth.get_block("latest").timestamp + 3600
+        swap_contract.functions.create_swap_order(
+            order_id,
+            "0x1111111111111111111111111111111111111111",
+            "0xaAaAaAaaAaAaAaaAaAAAAAAAAaaaAaAaAaaAaaAa",
+            offer_amount,
+            "0x2222222222222222222222222222222222222222",
+            "0xbBbBBBBbbBBBbbbBbbBbbbbBBbBbbbbBbBbbBBbB",
+            want_amount,
+            want_amount,  # min_receive
+            deadline,
+            50,
+            "0x0000000000000000000000000000000000000000",
+        ).transact({"from": owner})
+        return order_id
+
+    def test_identical_fills_in_one_block_get_distinct_records(
+        self, swap_contract, owner, w3
+    ):
+        """Two identical fills by one taker in one block are both recorded."""
+        order_id = self._create_order(
+            swap_contract, owner, w3, b"same_block_fills", 1000, 2000
+        )
+
+        # A helper contract takes the same fill twice in one transaction, so
+        # both fills share the taker, the amount and block.timestamp.
+        helper_source = """
+interface Coordinator:
+    def take_swap_order(order_id: bytes32, fill_amount: uint256) -> bytes32: nonpayable
+
+@external
+def take_twice(coordinator: address, order_id: bytes32, fill_amount: uint256):
+    Coordinator(coordinator).take_swap_order(order_id, fill_amount)
+    Coordinator(coordinator).take_swap_order(order_id, fill_amount)
+"""
+        compiled = compile_code(helper_source, output_formats=["abi", "bytecode"])
+        tx_hash = (
+            w3.eth.contract(abi=compiled["abi"], bytecode=compiled["bytecode"])
+            .constructor()
+            .transact({"from": owner})
+        )
+        helper = w3.eth.contract(
+            address=w3.eth.wait_for_transaction_receipt(tx_hash).contractAddress,
+            abi=compiled["abi"],
+        )
+
+        tx_hash = helper.functions.take_twice(
+            swap_contract.address, order_id, 100
+        ).transact({"from": owner})
+        receipt = w3.eth.wait_for_transaction_receipt(tx_hash)
+
+        events = swap_contract.events.SwapFillCreated().process_receipt(receipt)
+        fill_ids = [event.args.fill_id for event in events]
+        assert len(fill_ids) == 2
+        assert fill_ids[0] != fill_ids[1]
+        for fill_id in fill_ids:
+            fill = swap_contract.functions.get_fill(fill_id).call()
+            assert fill[1] == order_id  # order_id
+            assert fill[2] == helper.address  # taker
+            assert fill[3] == 100  # offer_amount_filled
+            assert fill[4] == 200  # want_amount_filled
+
+        assert swap_contract.functions.get_order_fill_count(order_id).call() == 2
+        order = swap_contract.functions.get_order(order_id).call()
+        assert order[13] == 200  # filled_offer_amount
+        assert order[14] == 400  # filled_want_amount
+
+    def test_fill_worth_zero_want_tokens_reverts(self, swap_contract, owner, w3):
+        """A partial fill whose proportional want amount rounds to 0 reverts."""
+        # 1000 offer for 10 want: 1 want unit per 100 offer units
+        order_id = self._create_order(swap_contract, owner, w3, b"dust_fill", 1000, 10)
+        taker = w3.eth.accounts[1]
+
+        with pytest.raises(TransactionFailed):
+            swap_contract.functions.take_swap_order(order_id, 50).transact(
+                {"from": taker}
+            )
+
+        order = swap_contract.functions.get_order(order_id).call()
+        assert order[13] == 0  # nothing filled
+
+    def test_fill_amount_rounds_up_for_the_maker(self, swap_contract, owner, w3):
+        """A fractional want amount is rounded up, and the view reports it."""
+        order_id = self._create_order(swap_contract, owner, w3, b"round_up", 1000, 10)
+        taker = w3.eth.accounts[1]
+
+        # 150 * 10 / 1000 = 1.5 want units, rounded up to 2
+        assert (
+            swap_contract.functions.calculate_expected_receive(order_id, 150).call()
+            == 2
+        )
+        swap_contract.functions.take_swap_order(order_id, 150).transact({"from": taker})
+
+        order = swap_contract.functions.get_order(order_id).call()
+        assert order[13] == 150  # filled_offer_amount
+        assert order[14] == 2  # filled_want_amount
+
+    def test_fills_add_up_to_the_want_amount(self, swap_contract, owner, w3):
+        """The running total is rounded up, and the fills add up to want_amount."""
+        # 3 offer for 10 want: each unit is worth 3.33 want units
+        order_id = self._create_order(swap_contract, owner, w3, b"add_up", 3, 10)
+        taker = w3.eth.accounts[1]
+
+        swap_contract.functions.take_swap_order(order_id, 1).transact({"from": taker})
+        order = swap_contract.functions.get_order(order_id).call()
+        assert order[14] == 4  # ceil(3.33)
+
+        swap_contract.functions.take_swap_order(order_id, 1).transact({"from": taker})
+        order = swap_contract.functions.get_order(order_id).call()
+        assert order[14] == 7  # ceil(6.67): this fill owes 3
+
+        assert (
+            swap_contract.functions.calculate_expected_receive(order_id, 1).call() == 3
+        )
+        swap_contract.functions.take_swap_order(order_id, 1).transact({"from": taker})
+
+        order = swap_contract.functions.get_order(order_id).call()
+        assert order[13] == 3  # filled_offer_amount
+        assert order[14] == 10  # filled_want_amount equals want_amount
+        assert order[12] == 4  # MATCHED state
+
+    def test_order_completes_when_rounding_would_use_up_want_amount(
+        self, swap_contract, owner, w3
+    ):
+        """3 offer for 4 want: three fills of 1 complete the order at exactly 4.
+
+        Rounding each fill up on its own would charge 2 + 2 and leave nothing
+        to pay for the last unit, so the order could never complete.
+        """
+        order_id = self._create_order(swap_contract, owner, w3, b"three_for_four", 3, 4)
+        taker = w3.eth.accounts[1]
+
+        recorded = []
+        for _ in range(3):
+            tx_hash = swap_contract.functions.take_swap_order(order_id, 1).transact(
+                {"from": taker}
+            )
+            receipt = w3.eth.wait_for_transaction_receipt(tx_hash)
+            (event,) = swap_contract.events.SwapFillCreated().process_receipt(receipt)
+            fill = swap_contract.functions.get_fill(event.args.fill_id).call()
+            recorded.append(fill[4])  # want_amount_filled
+
+        assert recorded == [2, 1, 1]  # ceil(1.33), ceil(2.67) - 2, 4 - 3
+        order = swap_contract.functions.get_order(order_id).call()
+        assert order[13] == 3  # filled_offer_amount
+        assert order[14] == 4  # filled_want_amount equals want_amount
+        assert order[12] == 4  # MATCHED state

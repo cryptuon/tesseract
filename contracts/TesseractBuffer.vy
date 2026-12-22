@@ -148,6 +148,7 @@ max_payload_size: public(uint256)
 swap_group_txs: HashMap[bytes32, bytes32[4]]      # group_id -> tx_ids (fixed size array)
 swap_group_count: public(HashMap[bytes32, uint256])  # group_id -> number of txs in group
 swap_group_ready: HashMap[bytes32, uint256]       # group_id -> number of ready txs
+swap_group_creator: public(HashMap[bytes32, address])  # group_id -> account that added the first leg
 reveals: public(HashMap[bytes32, bool])            # tx_id -> has been revealed
 
 @external
@@ -208,6 +209,18 @@ def _record_failure(tx_id: bytes32, reason: String[256]):
 
     if self.failed_transactions >= self.circuit_breaker_threshold:
         self.circuit_breaker_active = True
+
+@internal
+def _claim_swap_group(swap_group_id: bytes32, current_count: uint256):
+    """
+    Record the caller as the creator of a new swap group, or check that the
+    caller created the group (or is the owner) before adding another leg.
+    """
+    if current_count == 0:
+        self.swap_group_creator[swap_group_id] = msg.sender
+    else:
+        creator: address = self.swap_group_creator[swap_group_id]
+        assert msg.sender == creator or msg.sender == self.owner, "Not swap group creator"
 
 @external
 def grant_role(role: bytes32, account: address):
@@ -377,6 +390,11 @@ def mark_transaction_executed(tx_id: bytes32):
     buffered_tx: BufferedTransaction = self.buffered_transactions[tx_id]
     assert buffered_tx.state == TransactionState.READY, "Transaction not ready"
 
+    # A grouped leg can only be executed once every leg of its group is READY
+    if buffered_tx.swap_group_id != empty(bytes32):
+        group_id: bytes32 = buffered_tx.swap_group_id
+        assert self.swap_group_ready[group_id] == self.swap_group_count[group_id], "Swap group not ready"
+
     self.buffered_transactions[tx_id].state = TransactionState.EXECUTED
 
 
@@ -421,6 +439,7 @@ def buffer_transaction_with_commitment(
     if swap_group_id != empty(bytes32):
         current_count: uint256 = self.swap_group_count[swap_group_id]
         assert current_count < MAX_SWAP_GROUP_SIZE, "Swap group full"
+        self._claim_swap_group(swap_group_id, current_count)
         self.swap_group_txs[swap_group_id][current_count] = tx_id
         self.swap_group_count[swap_group_id] = current_count + 1
 
@@ -508,9 +527,10 @@ def add_to_swap_group(tx_id: bytes32, swap_group_id: bytes32):
     assert buffered_tx.swap_group_id == empty(bytes32), "Already in a swap group"
     assert swap_group_id != empty(bytes32), "Invalid swap group ID"
 
-    # Check swap group has room
+    # Check swap group has room and the caller may add to it
     current_count: uint256 = self.swap_group_count[swap_group_id]
     assert current_count < MAX_SWAP_GROUP_SIZE, "Swap group full"
+    self._claim_swap_group(swap_group_id, current_count)
 
     # Add to swap group
     self.swap_group_txs[swap_group_id][current_count] = tx_id
@@ -577,6 +597,8 @@ def expire_swap_group(swap_group_id: bytes32):
         tx_id: bytes32 = self.swap_group_txs[swap_group_id][i]
         buffered_tx: BufferedTransaction = self.buffered_transactions[tx_id]
         if buffered_tx.state == TransactionState.BUFFERED or buffered_tx.state == TransactionState.READY:
+            if buffered_tx.state == TransactionState.READY:
+                self.swap_group_ready[swap_group_id] -= 1
             self.buffered_transactions[tx_id].state = TransactionState.EXPIRED
             self._record_failure(tx_id, "Swap group timeout")
 

@@ -2,7 +2,7 @@
 
 Rust relayer for cross-chain coordination of Tesseract atomic swaps.
 
-> **Status: scaffold.** It compiles and has the module structure below, but event topics and the `resolve_dependency` selector are placeholders and `parse_log` returns `Unknown` for every log, so it does not act on chain events yet. See https://github.com/cryptuon/tesseract/issues/7.
+> **Status: scaffold.** It compiles and has the module structure below. Event decoding and resolve/execute/expire calldata are wired, and the coordination loop can drive buffered legs through resolve, execute, and expiry on the origin chain. It is not production-proven end to end.
 
 ## Features
 
@@ -150,8 +150,9 @@ Each chain requires:
 Monitors chains for events:
 - `TransactionBuffered`: New transaction buffered
 - `TransactionReady`: Transaction ready for execution
-- `TransactionResolved`: Dependency resolved
-- `SwapOrderCreated`: New swap order
+- `TransactionFailed`: Transaction failed on-chain
+- `SwapGroupCreated` / `SwapGroupCompleted`: Swap group lifecycle
+- `EmergencyPause` / `EmergencyUnpause`: Buffer pause state
 
 Uses WebSocket for real-time events with HTTP polling fallback.
 
@@ -166,10 +167,11 @@ Multi-RPC management with automatic failover:
 ### Coordination Engine (`src/coordination/engine.rs`)
 
 Cross-chain coordination logic:
-- Monitors origin chains for `TransactionReady` events
-- Tracks dependency graph across chains
-- Submits `resolve_dependency` on target chains
-- Handles swap group atomicity
+- Tracks buffered legs from `TransactionBuffered` and loads dependency/swap metadata from the origin chain
+- Submits `resolve_dependency` on the origin chain after dependency readiness and the 2-block resolution delay
+- Submits `mark_transaction_executed` once all known legs in a swap group are ready
+- Submits `expire_swap_group` once for expired groups with actionable legs
+- Re-marks legs ready on `TransactionReady` events and records failures/pauses for observability
 
 ### Transaction Sender (`src/tx/sender.rs`)
 
