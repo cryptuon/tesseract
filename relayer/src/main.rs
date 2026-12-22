@@ -182,9 +182,7 @@ fn parse_log_format(value: Option<&str>) -> Result<LogFormat> {
     match value.unwrap_or("text") {
         "text" => Ok(LogFormat::Text),
         "json" => Ok(LogFormat::Json),
-        value => anyhow::bail!(
-            "Invalid RELAYER_LOG_FORMAT {value:?}; expected `text` or `json`"
-        ),
+        value => anyhow::bail!("Invalid RELAYER_LOG_FORMAT {value:?}; expected `text` or `json`"),
     }
 }
 
