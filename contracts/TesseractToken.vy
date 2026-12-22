@@ -78,12 +78,14 @@ vesting_schedules: public(HashMap[address, VestingSchedule])
 
 # Snapshot for governance
 struct SnapshotData:
-    block_number: uint256
-    balance: uint256
+    snapshot_id: uint256
+    amount: uint256
 
 snapshot_count: public(uint256)
 snapshots: HashMap[uint256, uint256]  # snapshot_id -> block_number
-account_snapshots: HashMap[address, HashMap[uint256, uint256]]  # account -> snapshot_id -> balance
+snapshotter: public(address)
+checkpoint_count: HashMap[address, uint256]
+account_snapshots: HashMap[address, HashMap[uint256, SnapshotData]]
 
 # EIP-2612 Permit
 DOMAIN_SEPARATOR: public(bytes32)
@@ -147,9 +149,24 @@ def __init__(
 
 
 @internal
+def _checkpoint(account: address):
+    """Record the pre-change balance once per snapshot, including zero."""
+    snapshot_id: uint256 = self.snapshot_count
+    count: uint256 = self.checkpoint_count[account]
+    # Index zero is the empty checkpoint before the first snapshot.
+    if self.account_snapshots[account][count].snapshot_id < snapshot_id:
+        self.account_snapshots[account][count + 1] = SnapshotData({
+            snapshot_id: snapshot_id,
+            amount: self.balanceOf[account]
+        })
+        self.checkpoint_count[account] = count + 1
+
+
+@internal
 def _mint(to: address, amount: uint256):
     """Internal mint function."""
     assert to != empty(address), "Mint to zero address"
+    self._checkpoint(to)
     self.totalSupply += amount
     self.balanceOf[to] += amount
     log Transfer(empty(address), to, amount)
@@ -159,6 +176,7 @@ def _mint(to: address, amount: uint256):
 def _burn(from_addr: address, amount: uint256):
     """Internal burn function."""
     assert self.balanceOf[from_addr] >= amount, "Burn exceeds balance"
+    self._checkpoint(from_addr)
     self.balanceOf[from_addr] -= amount
     self.totalSupply -= amount
     log Transfer(from_addr, empty(address), amount)
@@ -171,6 +189,8 @@ def _transfer(sender: address, receiver: address, amount: uint256):
     assert receiver != empty(address), "Transfer to zero"
     assert self.balanceOf[sender] >= amount, "Insufficient balance"
 
+    self._checkpoint(sender)
+    self._checkpoint(receiver)
     self.balanceOf[sender] -= amount
     self.balanceOf[receiver] += amount
     log Transfer(sender, receiver, amount)
@@ -437,7 +457,7 @@ def snapshot() -> uint256:
 
     Only owner or designated governance contract can create snapshots.
     """
-    assert msg.sender == self.owner, "Only owner"
+    assert msg.sender == self.owner or msg.sender == self.snapshotter, "Not authorized"
 
     self.snapshot_count += 1
     self.snapshots[self.snapshot_count] = block.number
@@ -452,15 +472,32 @@ def balance_at_snapshot(account: address, snapshot_id: uint256) -> uint256:
     """Get balance at a specific snapshot."""
     assert snapshot_id > 0 and snapshot_id <= self.snapshot_count, "Invalid snapshot"
 
-    # Return stored snapshot balance, or current if not snapshotted
-    snapshot_balance: uint256 = self.account_snapshots[account][snapshot_id]
-    if snapshot_balance > 0:
-        return snapshot_balance
+    # The first checkpoint at or after the requested ID covers all intervening
+    # snapshots. Without one, the balance has not changed since that snapshot.
+    low: uint256 = 0
+    high: uint256 = self.checkpoint_count[account]
+    for i in range(256):
+        if low == high:
+            break
+        mid: uint256 = low + (high - low) / 2
+        if self.account_snapshots[account][mid + 1].snapshot_id < snapshot_id:
+            low = mid + 1
+        else:
+            high = mid
 
-    return self.balanceOf[account]
+    if low == self.checkpoint_count[account]:
+        return self.balanceOf[account]
+    return self.account_snapshots[account][low + 1].amount
 
 
 # Admin Functions
+
+@external
+def set_snapshotter(new_snapshotter: address):
+    """Authorize a governance contract, or clear the role with the zero address."""
+    assert msg.sender == self.owner, "Only owner"
+    self.snapshotter = new_snapshotter
+
 
 @external
 def set_minter(new_minter: address):
