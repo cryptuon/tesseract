@@ -30,6 +30,8 @@
 
 It is for agents, intent solvers and DeFi protocols that act across several L2s in one logical action: if one leg lands and another does not, the actor is left holding a half-finished position. Tesseract's goal is an all-or-nothing outcome for a group of legs on different rollups. The design follows the paper *Towards Universal Atomic Composability: A Formal Model for Multi-Rollup Environments on Ethereum* ([arXiv:2311.00422](https://arxiv.org/abs/2311.00422)).
 
+<p align="center"><img src=".github/assets/terminal.svg" alt="Terminal session: Vyper 0.3.10 version check, then the resolution-delay, commit-reveal and swap-group tests passing on py-evm" width="860"></p>
+
 ## Status
 
 > **Alpha, not audited, not deployed.** The Vyper contracts compile and have a py-evm test suite. The Rust relayer decodes the buffer's real events and encodes resolve/execute/expire calls, but it has never run end to end against live chains. Cross-rollup atomicity currently depends on the relayer that holds `RESOLVE_ROLE`; there is no on-chain cross-rollup proof. Do not use with real funds.

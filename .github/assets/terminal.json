@@ -1,0 +1,26 @@
+{
+  "title": "tesseract: contract rules on an in-memory py-evm chain",
+  "cwd": ".",
+  "env": {
+    "UV_PROJECT_ENVIRONMENT": "/tmp/tess-venv",
+    "PYTHONWARNINGS": "ignore",
+    "PYTEST_ADDOPTS": "--no-header -p no:cacheprovider -o console_output_style=classic"
+  },
+  "steps": [
+    {
+      "cmd": "# Contracts are pinned to Vyper 0.3.10"
+    },
+    {
+      "cmd": "uv run vyper --version",
+      "max_lines": 2
+    },
+    {
+      "cmd": "# Buffer -> resolve -> execute rules: 2-block delay, commit-reveal, swap groups"
+    },
+    {
+      "cmd": "uv run pytest tests/test_defi_security.py -v -k 'same_block or CommitReveal or SwapGroups'",
+      "max_lines": 16,
+      "timeout": 300
+    }
+  ]
+}
