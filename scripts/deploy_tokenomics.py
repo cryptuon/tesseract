@@ -235,6 +235,25 @@ def main():
     # Configure connections
     print("\n[*] Configuring contract connections...")
 
+    # Grant snapshot access without transferring token ownership.
+    token = w3.eth.contract(
+        address=token_address, abi=compiled["TesseractToken"]["abi"]
+    )
+    tx = token.functions.set_snapshotter(governor_address).build_transaction(
+        {
+            "from": deployer,
+            "nonce": w3.eth.get_transaction_count(deployer),
+            "gas": 100_000,
+            "gasPrice": w3.eth.gas_price,
+            "chainId": w3.eth.chain_id,
+        }
+    )
+    signed_tx = w3.eth.account.sign_transaction(tx, private_key)
+    tx_hash = w3.eth.send_raw_transaction(signed_tx.raw_transaction)
+    if not w3.eth.wait_for_transaction_receipt(tx_hash).status:
+        raise RuntimeError("Failed to set governor as token snapshotter")
+    print("  Governor set as token snapshotter")
+
     # Set fee distributor on staking contract
     staking = w3.eth.contract(
         address=staking_address, abi=compiled["TesseractStaking"]["abi"]

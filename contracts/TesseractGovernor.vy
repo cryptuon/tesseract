@@ -254,8 +254,7 @@ def execute(proposal_id: uint256):
         if i >= action_count:
             break
         action: ProposalAction = self.proposal_actions[proposal_id][i]
-        # Note: In production, use raw_call with proper error handling
-        # raw_call(action.target, action.calldata, value=action.value)
+        raw_call(action.target, action.calldata, value=action.value, revert_on_failure=True)
 
     log ProposalExecuted(proposal_id)
 

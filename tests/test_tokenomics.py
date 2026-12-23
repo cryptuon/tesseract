@@ -349,6 +349,99 @@ class TestGovernance:
     def governor(self, w3, governor_compiled, deployer, token):
         return deploy_contract(w3, governor_compiled, deployer, token.address)
 
+    @pytest.fixture
+    def voting_governor(self, w3, deployer, token):
+        # Keep the voting lifecycle short on py-evm.
+        with open("contracts/TesseractGovernor.vy") as f:
+            source = f.read().replace("= 5760 ", "= 2 ").replace("= 40320 ", "= 6 ")
+        compiled = vyper.compile_code(source, output_formats=["abi", "bytecode"])
+        governor = deploy_contract(w3, compiled, deployer, token.address)
+        token.functions.set_snapshotter(governor.address).transact({"from": deployer})
+        return governor
+
+    def test_snapshotter(self, governor, token, deployer, community_wallet):
+        proposal = governor.functions.propose([token.address], [0], [b""], "Snapshot")
+        with pytest.raises(TransactionFailed):
+            proposal.transact({"from": community_wallet})
+        with pytest.raises(TransactionFailed, match="Only owner"):
+            token.functions.set_snapshotter(governor.address).transact(
+                {"from": community_wallet}
+            )
+        token.functions.set_snapshotter(governor.address).transact({"from": deployer})
+        proposal.transact({"from": community_wallet})
+        assert token.functions.owner().call() == deployer
+        assert token.functions.snapshot_count().call() == 1
+
+    def test_snapshot_history(self, token, deployer, user1):
+        for _ in range(2):
+            token.functions.snapshot().transact({"from": deployer})
+        token.functions.mint(user1, 10).transact({"from": deployer})
+        token.functions.snapshot().transact({"from": deployer})
+        token.functions.burn(3).transact({"from": user1})
+        token.functions.burn(2).transact({"from": user1})
+        token.functions.snapshot().transact({"from": deployer})
+        assert [
+            token.functions.balance_at_snapshot(user1, i).call() for i in range(1, 5)
+        ] == [0, 0, 10, 5]
+
+    def test_vote_transfer_vote(
+        self, w3, voting_governor, token, community_wallet, user1
+    ):
+        gov = voting_governor.functions
+        gov.propose([token.address], [0], [b""], "Vote").transact(
+            {"from": community_wallet}
+        )
+        w3.testing.mine(gov.voting_delay().call())
+        gov.cast_vote(1, True).transact({"from": community_wallet})
+        token.functions.transfer(user1, COMMUNITY_ALLOCATION).transact(
+            {"from": community_wallet}
+        )
+        assert gov.get_voting_power(community_wallet, 1).call() == COMMUNITY_ALLOCATION
+        assert gov.get_voting_power(user1, 1).call() == 0
+        with pytest.raises(TransactionFailed, match="No voting power"):
+            gov.cast_vote(1, True).transact({"from": user1})
+
+    @pytest.mark.parametrize("fail", [False, True])
+    def test_execute(
+        self, w3, voting_governor, deployer, community_wallet, treasury_wallet, fail
+    ):
+        fees = deploy_contract(
+            w3,
+            compile_contract("contracts/FeeCollector.vy"),
+            deployer,
+            deployer,
+            deployer,
+            treasury_wallet,
+        )
+        fees.functions.transfer_ownership(voting_governor.address).transact(
+            {"from": deployer}
+        )
+        actions = [fees.encodeABI("set_fee_rates", args=[5500, 3500, 1000])]
+        if fail:
+            actions.append(fees.encodeABI("set_fee_rates", args=[4000, 5000, 1000]))
+        gov = voting_governor.functions
+        gov.propose(
+            [fees.address] * len(actions), [0] * len(actions), actions, "Update fees"
+        ).transact({"from": community_wallet})
+        w3.testing.mine(gov.voting_delay().call())
+        gov.cast_vote(1, True).transact({"from": community_wallet})
+        w3.testing.mine(gov.voting_period().call())
+        gov.queue(1).transact({"from": deployer})
+        with pytest.raises(TransactionFailed, match="Timelock not passed"):
+            gov.execute(1).transact({"from": deployer})
+        w3.testing.timeTravel(
+            w3.eth.get_block("latest").timestamp + gov.timelock_delay().call() + 1
+        )
+        if fail:
+            with pytest.raises(TransactionFailed, match="Staker rate too low"):
+                gov.execute(1).transact({"from": deployer})
+            assert fees.functions.staker_fee_bps().call() == 6000
+            assert gov.state(1).call() == 32  # QUEUED
+        else:
+            gov.execute(1).transact({"from": deployer})
+            assert fees.functions.staker_fee_bps().call() == 5500
+            assert gov.state(1).call() == 128  # EXECUTED
+
     def test_proposal_threshold(self, governor):
         """Test proposal threshold is 100k TESS."""
         threshold = governor.functions.proposal_threshold().call()
