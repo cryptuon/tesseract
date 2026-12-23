@@ -52,6 +52,29 @@ jobs:
       - name: Compile Vyper contracts
         run: uv run pytest tests/test_compilation.py -v
 
+  vyper-0-5-beta:
+    name: vyper-0.5-beta
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install Vyper beta
+        run: python -m pip install vyper==0.5.0b3
+
+      - name: Compile contracts with Vyper beta
+        run: |
+          status=0
+          for contract in contracts/*.vy; do
+            echo "Compiling $contract"
+            vyper "$contract" > /dev/null || status=1
+          done
+          exit "$status"
+
   test-unit:
     name: Unit Tests
     runs-on: ubuntu-latest
