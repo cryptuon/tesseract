@@ -52,6 +52,12 @@ event SwapRefunded:
     recipient: indexed(address)
     refunded_at: uint256
 
+event RelayerRewardRecorded:
+    order_id: indexed(bytes32)
+    relayer: indexed(address)
+    amount: uint256
+    gas_used: uint256
+
 event RelayerRewardClaimed:
     relayer: indexed(address)
     amount: uint256
@@ -149,6 +155,10 @@ relayer_total_earned: public(HashMap[address, uint256])
 
 # TesseractBuffer interface (for future integration)
 tesseract_buffer: public(address)
+
+operators: public(HashMap[address, bool])
+reward_recorded: HashMap[bytes32, bool]
+is_taker: HashMap[bytes32, HashMap[address, bool]]
 
 
 @external
@@ -327,6 +337,7 @@ def take_swap_order(order_id: bytes32, fill_amount: uint256) -> bytes32:
     })
 
     self.order_fill_count[order_id] = fill_count + 1
+    self.is_taker[order_id][msg.sender] = True
 
     # Update order
     self.orders[order_id].filled_offer_amount += fill_amount
@@ -388,6 +399,7 @@ def mark_swap_completed(order_id: bytes32, fee_token: address, fee_amount: uint2
     Collects protocol fees and sends to FeeCollector.
     """
     self._check_not_paused()
+    assert self.operators[msg.sender], "Not operator"
 
     order: SwapOrder = self.orders[order_id]
     assert order.state == SwapState.MATCHED or order.state == SwapState.EXECUTING, "Invalid state"
@@ -424,11 +436,7 @@ def initiate_refund(order_id: bytes32):
     assert order.state != SwapState.CANCELLED, "Already cancelled"
     assert block.timestamp > order.deadline, "Not yet expired"
 
-    # Verify caller is involved (maker or has a fill)
-    is_involved: bool = msg.sender == order.maker
-    # Note: In production, we'd check fills - simplified for now
-
-    assert is_involved or self.order_fill_count[order_id] > 0, "Not authorized"
+    assert msg.sender == order.maker or self.is_taker[order_id][msg.sender], "Not authorized"
 
     self.orders[order_id].state = SwapState.REFUNDED
 
@@ -440,7 +448,7 @@ def initiate_refund(order_id: bytes32):
 @external
 def record_relayer_reward(relayer: address, order_id: bytes32, gas_used: uint256):
     """
-    Record a relayer reward for executing a swap leg.
+    Record a single relayer reward per completed order.
 
     Called after successful execution.
     """
@@ -448,12 +456,15 @@ def record_relayer_reward(relayer: address, order_id: bytes32, gas_used: uint256
 
     order: SwapOrder = self.orders[order_id]
     assert order.state == SwapState.COMPLETED, "Order not completed"
+    assert not self.reward_recorded[order_id], "Reward already recorded"
+    self.reward_recorded[order_id] = True
 
     # Calculate reward based on filled amount and reward bps
     reward: uint256 = (order.filled_offer_amount * order.relayer_reward_bps) / 10000
 
     self.relayer_rewards[relayer] += reward
     self.relayer_total_earned[relayer] += reward
+    log RelayerRewardRecorded(order_id, relayer, reward, gas_used)
 
 
 @external
@@ -531,6 +542,13 @@ def get_remaining_offer(order_id: bytes32) -> uint256:
 
 
 # Admin Functions
+
+@external
+def set_operator(operator: address, enabled: bool):
+    """Grant or revoke permission to mark swaps completed."""
+    self._check_owner()
+    self.operators[operator] = enabled
+
 
 @external
 def set_tesseract_buffer(buffer: address):
