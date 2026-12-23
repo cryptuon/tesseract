@@ -12,8 +12,8 @@ use crate::events::ContractEvent;
 use axum::{routing::get, Router};
 use lazy_static::lazy_static;
 use prometheus::{
-    register_counter_vec, register_gauge_vec, register_histogram_vec, CounterVec, Encoder,
-    GaugeVec, HistogramVec, TextEncoder,
+    register_counter, register_counter_vec, register_gauge_vec, register_histogram_vec, Counter,
+    CounterVec, Encoder, GaugeVec, HistogramVec, TextEncoder,
 };
 use std::net::SocketAddr;
 use tracing::info;
@@ -99,16 +99,14 @@ lazy_static! {
     ).unwrap();
 
     // Health metrics
-    pub static ref HEALTH_CHECK_SUCCESS: CounterVec = register_counter_vec!(
+    pub static ref HEALTH_CHECK_SUCCESS: Counter = register_counter!(
         "tesseract_health_check_success_total",
-        "Total successful health checks",
-        &[]
+        "Total successful health checks"
     ).unwrap();
 
-    pub static ref HEALTH_CHECK_FAILURE: CounterVec = register_counter_vec!(
+    pub static ref HEALTH_CHECK_FAILURE: Counter = register_counter!(
         "tesseract_health_check_failure_total",
-        "Total failed health checks",
-        &[]
+        "Total failed health checks"
     ).unwrap();
 }
 
@@ -226,10 +224,26 @@ pub fn record_wallet_balance(chain_id: u64, balance_eth: f64) {
 }
 
 pub fn record_health_check() {
-    HEALTH_CHECK_SUCCESS.with_label_values(&[]).inc();
+    HEALTH_CHECK_SUCCESS.inc();
 }
 
 #[allow(dead_code)] // Scaffolded metric; not yet wired.
 pub fn record_health_check_failure() {
-    HEALTH_CHECK_FAILURE.with_label_values(&[]).inc();
+    HEALTH_CHECK_FAILURE.inc();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn health_checks_export_separate_unlabelled_counters() {
+        record_health_check();
+        record_health_check();
+        record_health_check_failure();
+
+        let metrics = metrics_handler().await;
+        assert!(metrics.contains("\ntesseract_health_check_success_total 2\n"));
+        assert!(metrics.contains("\ntesseract_health_check_failure_total 1\n"));
+    }
 }
