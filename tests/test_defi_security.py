@@ -692,6 +692,66 @@ class TestAtomicSwapCoordinator:
         ).transact({"from": owner})
         return order_id
 
+    @pytest.fixture
+    def matched_order(self, swap_contract, owner, w3):
+        order_id = self._create_order(
+            swap_contract, owner, w3, b"matched", 10000, 10000
+        )
+        for taker in w3.eth.accounts[1:3]:
+            swap_contract.functions.take_swap_order(order_id, 5000).transact(
+                {"from": taker}
+            )
+        return order_id
+
+    def test_only_operator_can_complete(self, swap_contract, matched_order, owner, w3):
+        operator = w3.eth.accounts[3]
+        complete = swap_contract.functions.mark_swap_completed(
+            matched_order, owner, 10000
+        )
+        with pytest.raises(TransactionFailed, match="Not operator"):
+            complete.transact({"from": operator})
+
+        grant = swap_contract.functions.set_operator(operator, True)
+        with pytest.raises(TransactionFailed, match="Not owner"):
+            grant.transact({"from": operator})
+        grant.transact({"from": owner})
+        complete.transact({"from": operator})
+        assert (
+            swap_contract.functions.get_order(matched_order).call()[12] == 16
+        )  # COMPLETED
+
+    def test_reward_once_per_order(self, swap_contract, matched_order, owner, w3):
+        relayer = w3.eth.accounts[3]
+        swap_contract.functions.set_operator(relayer, True).transact({"from": owner})
+        swap_contract.functions.mark_swap_completed(matched_order, owner, 0).transact(
+            {"from": relayer}
+        )
+        record = swap_contract.functions.record_relayer_reward
+        tx = record(relayer, matched_order, 50000).transact({"from": owner})
+        receipt = w3.eth.get_transaction_receipt(tx)
+        event = swap_contract.events.RelayerRewardRecorded().process_receipt(receipt)[0]
+        assert event["args"]["gas_used"] == 50000
+        assert swap_contract.functions.relayer_rewards(relayer).call() == 50
+        for recipient in (relayer, w3.eth.accounts[4]):
+            with pytest.raises(TransactionFailed, match="Reward already recorded"):
+                record(recipient, matched_order, 50000).transact({"from": owner})
+
+    @pytest.mark.parametrize("participant", [0, 1, 2])
+    def test_only_participants_can_refund(
+        self, swap_contract, matched_order, owner, w3, participant
+    ):
+        stranger = w3.eth.accounts[3]
+        other = self._create_order(swap_contract, owner, w3, b"other", 10, 10)
+        swap_contract.functions.take_swap_order(other, 10).transact({"from": stranger})
+        w3.testing.timeTravel(w3.eth.get_block("latest").timestamp + 3601)
+        refund = swap_contract.functions.initiate_refund(matched_order)
+        with pytest.raises(TransactionFailed, match="Not authorized"):
+            refund.transact({"from": stranger})
+        refund.transact({"from": w3.eth.accounts[participant]})
+        assert (
+            swap_contract.functions.get_order(matched_order).call()[12] == 32
+        )  # REFUNDED
+
     def test_identical_fills_in_one_block_get_distinct_records(
         self, swap_contract, owner, w3
     ):
