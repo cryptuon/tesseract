@@ -2,7 +2,7 @@
 
 use super::dependency::{DependencyGraph, PendingTransaction, TransactionState};
 use crate::chain::ChainManager;
-use crate::config::RelayerConfig;
+use crate::config::{RelayerConfig, WalletConfig};
 use crate::error::RelayerResult;
 use crate::events::ContractEvent;
 use crate::state::StateManager;
@@ -62,11 +62,17 @@ impl CoordinationEngine {
         chain_manager: Arc<ChainManager>,
         state_manager: Arc<StateManager>,
         config: RelayerConfig,
+        wallet_config: &WalletConfig,
     ) -> RelayerResult<Self> {
         let dependency_graph = Arc::new(DependencyGraph::new());
         let tx_sender = Arc::new(
-            TransactionSender::new(chain_manager.clone(), state_manager.clone(), config.clone())
-                .await?,
+            TransactionSender::new(
+                chain_manager.clone(),
+                state_manager.clone(),
+                config.clone(),
+                wallet_config,
+            )
+            .await?,
         );
 
         // Load pending transactions from database

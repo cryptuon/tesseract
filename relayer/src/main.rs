@@ -68,6 +68,7 @@ async fn main() -> Result<()> {
             chain_manager.clone(),
             state_manager.clone(),
             settings.relayer.clone(),
+            &settings.wallet,
         )
         .await?,
     );

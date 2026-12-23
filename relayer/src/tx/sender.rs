@@ -3,7 +3,7 @@
 use super::gas::GasEstimator;
 use super::nonce::NonceManager;
 use crate::chain::{ChainManager, GasPrice};
-use crate::config::RelayerConfig;
+use crate::config::{RelayerConfig, WalletConfig};
 use crate::coordination::PendingTransaction;
 use crate::error::{RelayerError, RelayerResult};
 use crate::state::StateManager;
@@ -111,9 +111,10 @@ impl TransactionSender {
         chain_manager: Arc<ChainManager>,
         state_manager: Arc<StateManager>,
         config: RelayerConfig,
+        wallet_config: &WalletConfig,
     ) -> RelayerResult<Self> {
         // Load wallet from environment or keystore
-        let wallet = Self::load_wallet().await?;
+        let wallet = Self::load_wallet(wallet_config)?;
         let wallet_address = wallet.address();
 
         info!(
@@ -142,20 +143,26 @@ impl TransactionSender {
         })
     }
 
-    /// Load wallet from environment or keystore
-    async fn load_wallet() -> RelayerResult<LocalWallet> {
-        // Try environment variable first (dev mode)
-        if let Ok(key) = std::env::var("RELAYER_PRIVATE_KEY") {
-            return key
-                .parse::<LocalWallet>()
-                .map_err(|e| RelayerError::Wallet(format!("Invalid private key: {}", e)));
+    fn load_wallet(config: &WalletConfig) -> RelayerResult<LocalWallet> {
+        if let Some(path) = &config.keystore_path {
+            let password_env = config
+                .keystore_password_env
+                .as_deref()
+                .unwrap_or("RELAYER_KEYSTORE_PASSWORD");
+            let password = std::env::var(password_env)
+                .map_err(|_| RelayerError::Wallet("Missing keystore password".into()))?;
+            return LocalWallet::decrypt_keystore(path, password)
+                .map_err(|_| RelayerError::Wallet("Failed to decrypt keystore".into()));
         }
 
-        // Try keystore
-        // In production, we'd use encrypted keystore with password prompt
-        Err(RelayerError::Wallet(
-            "No wallet configured. Set RELAYER_PRIVATE_KEY or configure keystore".to_string(),
-        ))
+        let key_env = config
+            .private_key_env
+            .as_deref()
+            .unwrap_or("RELAYER_PRIVATE_KEY");
+        let key = std::env::var(key_env)
+            .map_err(|_| RelayerError::Wallet("Missing private key".into()))?;
+        key.parse()
+            .map_err(|_| RelayerError::Wallet("Invalid private key".into()))
     }
 
     /// Submit a resolve_dependency transaction to the chain the leg is buffered on.
@@ -445,6 +452,51 @@ mod tests {
     use super::{
         encode_expire_swap_group, encode_mark_transaction_executed, encode_resolve_dependency,
     };
+
+    use super::{TransactionSender, WalletConfig};
+    use ethers::signers::{LocalWallet, Signer};
+
+    #[test]
+    fn configured_keystore_takes_precedence_and_fails_closed() {
+        let config: WalletConfig = toml::from_str(
+            r#"
+            keystore_path = "tests/fixtures/wallet.json"
+            keystore_password_env = "TESSERACT_TEST_PASSWORD"
+            private_key_env = "TESSERACT_TEST_FALLBACK"
+            "#,
+        )
+        .unwrap();
+        std::env::set_var("TESSERACT_TEST_FALLBACK", "42".repeat(32));
+        std::env::set_var("TESSERACT_TEST_PASSWORD", "fixture-password");
+        let wallet = TransactionSender::load_wallet(&config);
+        std::env::set_var("TESSERACT_TEST_PASSWORD", "wrong-password");
+        let failed = TransactionSender::load_wallet(&config);
+        std::env::remove_var("TESSERACT_TEST_PASSWORD");
+        std::env::remove_var("TESSERACT_TEST_FALLBACK");
+
+        assert_eq!(
+            wallet.unwrap().address(),
+            "6ee9a296f5d5f1a995814773cd75895fa64b5e9d"
+                .parse::<ethers::types::Address>()
+                .unwrap()
+        );
+        assert!(failed.is_err());
+    }
+
+    #[test]
+    fn loads_private_key_from_configured_env() {
+        let config: WalletConfig =
+            toml::from_str(r#"private_key_env = "TESSERACT_TEST_KEY""#).unwrap();
+        let key = "24".repeat(32);
+        std::env::set_var("TESSERACT_TEST_KEY", &key);
+        let wallet = TransactionSender::load_wallet(&config);
+        std::env::remove_var("TESSERACT_TEST_KEY");
+
+        assert_eq!(
+            wallet.unwrap().address(),
+            key.parse::<LocalWallet>().unwrap().address()
+        );
+    }
 
     #[test]
     fn resolve_dependency_calldata_matches_selector_and_tx_id() {

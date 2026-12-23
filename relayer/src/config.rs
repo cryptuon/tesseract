@@ -75,9 +75,9 @@ pub enum GasPriceStrategy {
 }
 
 #[derive(Debug, Clone, Deserialize)]
-#[allow(dead_code)] // Wallet config is scaffolded.
 pub struct WalletConfig {
     pub keystore_path: Option<String>,
+    pub keystore_password_env: Option<String>,
     pub private_key_env: Option<String>,
 }
 

@@ -239,7 +239,8 @@ enabled = true
 [wallet]
 # Path to encrypted keystore file
 keystore_path = "./keystore/relayer.json"
-# Or use environment variable for private key (less secure, for dev only)
+keystore_password_env = "RELAYER_KEYSTORE_PASSWORD"
+# For development, remove keystore_path to read a hex key from this variable.
 # private_key_env = "RELAYER_PRIVATE_KEY"
 
 # Alerting configuration
