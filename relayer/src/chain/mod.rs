@@ -2,7 +2,7 @@
 //!
 //! This module provides:
 //! - Multi-RPC provider management with automatic failover
-//! - WebSocket event streaming with HTTP fallback
+//! - HTTP polling for contract events
 //! - Chain-specific finality tracking
 //! - Automatic reconnection and health monitoring
 

@@ -1,6 +1,6 @@
-//! Chain event listener with WebSocket streaming and HTTP polling fallback
+//! Chain event listener using HTTP polling
 
-use crate::config::ChainConfig;
+use crate::config::{ChainConfig, ReadTag};
 use crate::error::{RelayerError, RelayerResult};
 use crate::events::{ContractEvent, EventParser};
 use crate::state::StateManager;
@@ -25,7 +25,7 @@ pub struct ChainListener {
     /// State manager for checkpoint persistence
     state_manager: Arc<StateManager>,
     /// Last processed block
-    last_processed_block: RwLock<u64>,
+    last_processed_block: RwLock<Option<u64>>,
     /// Event parser
     event_parser: EventParser,
 }
@@ -39,10 +39,7 @@ impl ChainListener {
         state_manager: Arc<StateManager>,
     ) -> RelayerResult<Self> {
         // Load last checkpoint from database
-        let last_block = state_manager
-            .get_checkpoint(config.chain_id)
-            .await
-            .unwrap_or(0);
+        let last_block = state_manager.get_checkpoint(config.chain_id).await?;
 
         let event_parser = EventParser::new(&config.contract_address, config.chain_id)?;
 
@@ -64,36 +61,7 @@ impl ChainListener {
 
     /// Main listening loop
     pub async fn listen(&self) -> RelayerResult<()> {
-        // Try WebSocket first, fall back to polling
-        if let Some(_ws) = self.provider.ws().await {
-            info!("Using WebSocket for chain {}", self.config.chain_id);
-            self.listen_ws().await
-        } else {
-            info!("Using HTTP polling for chain {}", self.config.chain_id);
-            self.listen_polling().await
-        }
-    }
-
-    /// WebSocket-based event listening
-    async fn listen_ws(&self) -> RelayerResult<()> {
-        let contract_address: Address = self
-            .config
-            .contract_address
-            .parse()
-            .map_err(|e| RelayerError::Config(format!("Invalid contract address: {}", e)))?;
-
-        // Create event filter
-        let _filter = Filter::new()
-            .address(contract_address)
-            .from_block(BlockNumber::Latest);
-
-        // Note: In production, we'd use the WS provider's subscribe_logs
-        // For now, fall back to polling since ethers-rs WS can be tricky
-        self.listen_polling().await
-    }
-
-    /// HTTP polling-based event listening
-    async fn listen_polling(&self) -> RelayerResult<()> {
+        info!("Using HTTP polling for chain {}", self.config.chain_id);
         let contract_address: Address = self
             .config
             .contract_address
@@ -103,42 +71,10 @@ impl ChainListener {
         let poll_interval = Duration::from_secs(2);
 
         loop {
-            // Get current block
-            let current_block = match self.provider.get_block_number().await {
-                Ok(b) => b,
-                Err(e) => {
-                    warn!("Failed to get block number: {}", e);
-                    tokio::time::sleep(poll_interval).await;
-                    continue;
-                }
-            };
-
-            let last_block = *self.last_processed_block.read().await;
-
-            // Only process if we have new blocks
-            if current_block <= last_block {
-                tokio::time::sleep(poll_interval).await;
-                continue;
-            }
-
-            // Calculate block range (limit to prevent huge queries)
-            let from_block = last_block + 1;
-            let to_block = std::cmp::min(current_block, from_block + 1000);
-
-            debug!(
-                "Chain {}: Processing blocks {} to {}",
-                self.config.chain_id, from_block, to_block
-            );
-
-            // Create filter for block range
-            let filter = Filter::new()
-                .address(contract_address)
-                .from_block(from_block)
-                .to_block(to_block);
-
-            // Get logs
-            match self.provider.get_logs(&filter).await {
-                Ok(logs) => {
+            let checkpoint = *self.last_processed_block.read().await;
+            match self.provider.poll_logs(contract_address, checkpoint).await {
+                Ok(None) => {}
+                Ok(Some((to_block, logs))) => {
                     for log in logs {
                         if let Err(e) = self.process_log(log).await {
                             error!("Failed to process log: {}", e);
@@ -146,7 +82,7 @@ impl ChainListener {
                     }
 
                     // Update checkpoint
-                    *self.last_processed_block.write().await = to_block;
+                    *self.last_processed_block.write().await = Some(to_block);
                     if let Err(e) = self
                         .state_manager
                         .save_checkpoint(self.config.chain_id, to_block)
@@ -185,5 +121,168 @@ impl ChainListener {
         self.state_manager.store_event(&event).await?;
 
         Ok(())
+    }
+}
+
+/// Fetch one inclusive range without advancing the checkpoint.
+pub(super) async fn poll_batch<P: JsonRpcClient>(
+    provider: &Provider<P>,
+    config: &ChainConfig,
+    address: Address,
+    checkpoint: Option<u64>,
+) -> Result<Option<(u64, Vec<Log>)>, ProviderError> {
+    let from = match checkpoint {
+        Some(last) => last.saturating_add(1).max(config.start_block),
+        None => config.start_block,
+    };
+    let tagged_height = |tag: BlockNumber| async move {
+        provider
+            .get_block(tag)
+            .await?
+            .and_then(|block| block.number)
+            .map(|number| number.as_u64())
+            .ok_or_else(|| ProviderError::CustomError(format!("Missing {tag:?} block number")))
+    };
+    let limit = match config.read_tag {
+        ReadTag::Latest => provider
+            .get_block_number()
+            .await?
+            .as_u64()
+            .checked_sub(config.confirmation_blocks),
+        ReadTag::Safe => Some(tagged_height(BlockNumber::Safe).await?),
+        ReadTag::Finalized => Some(tagged_height(BlockNumber::Finalized).await?),
+    };
+    let Some(limit) = limit.filter(|&limit| limit >= from) else {
+        return Ok(None);
+    };
+    let to = limit.min(from.saturating_add(999));
+    debug!(
+        "Chain {}: Processing blocks {} to {}",
+        config.chain_id, from, to
+    );
+    let filter = Filter::new().address(address).from_block(from).to_block(to);
+    let mut logs = provider.get_logs(&filter).await?;
+    logs.retain(|log| {
+        log.removed != Some(true)
+            && log
+                .block_number
+                .is_some_and(|n| (from..=to).contains(&n.as_u64()))
+    });
+    Ok(Some((to, logs)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn config(options: &str) -> ChainConfig {
+        toml::from_str(&format!(
+            r#"
+            chain_id = 1
+            name = "mock"
+            rpc_urls = []
+            contract_address = ""
+            coordinator_address = ""
+            gas_price_strategy = "legacy"
+            max_gas_price_gwei = 1
+            enabled = true
+            confirmation_blocks = 5
+            {options}
+        "#
+        ))
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn fresh_listener_starts_at_deployment_and_defaults_to_safe() {
+        let (provider, mock) = Provider::mocked();
+        mock.push::<Vec<Log>, _>(Vec::new()).unwrap();
+        mock.push(Block::<H256> {
+            number: Some(500.into()),
+            ..Default::default()
+        })
+        .unwrap();
+        let address = Address::zero();
+        let batch = poll_batch(&provider, &config("start_block = 450"), address, None)
+            .await
+            .unwrap();
+        assert_eq!(batch, Some((500, vec![])));
+        mock.assert_request("eth_getBlockByNumber", ("safe", false))
+            .unwrap();
+        mock.assert_request(
+            "eth_getLogs",
+            [Filter::new()
+                .address(address)
+                .from_block(450u64)
+                .to_block(500u64)],
+        )
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn latest_resumes_after_checkpoint_and_excludes_unconfirmed_and_removed_logs() {
+        let (provider, mock) = Provider::mocked();
+        let confirmed = Log {
+            block_number: Some(95.into()),
+            ..Default::default()
+        };
+        let newer = Log {
+            block_number: Some(96.into()),
+            ..Default::default()
+        };
+        let removed = Log {
+            removed: Some(true),
+            ..confirmed.clone()
+        };
+        mock.push::<Vec<Log>, _>(vec![confirmed.clone(), newer, removed])
+            .unwrap();
+        mock.push(U64::from(100)).unwrap();
+        let address = Address::zero();
+        let batch = poll_batch(
+            &provider,
+            &config(r#"read_tag = "latest""#),
+            address,
+            Some(90),
+        )
+        .await
+        .unwrap();
+        assert_eq!(batch, Some((95, vec![confirmed])));
+        mock.assert_request("eth_blockNumber", ()).unwrap();
+        mock.assert_request(
+            "eth_getLogs",
+            [Filter::new()
+                .address(address)
+                .from_block(91u64)
+                .to_block(95u64)],
+        )
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn latest_waits_until_genesis_has_enough_confirmations() {
+        let (provider, mock) = Provider::mocked();
+        mock.push(U64::from(4)).unwrap();
+        let config = config(r#"read_tag = "latest""#);
+        assert!(poll_batch(&provider, &config, Address::zero(), None)
+            .await
+            .unwrap()
+            .is_none());
+    }
+
+    #[tokio::test]
+    async fn waits_when_finalized_block_precedes_deployment() {
+        let (provider, mock) = Provider::mocked();
+        mock.push(Block::<H256> {
+            number: Some(49.into()),
+            ..Default::default()
+        })
+        .unwrap();
+        let config = config("start_block = 50\nread_tag = \"finalized\"");
+        assert!(poll_batch(&provider, &config, Address::zero(), Some(10))
+            .await
+            .unwrap()
+            .is_none());
+        mock.assert_request("eth_getBlockByNumber", ("finalized", false))
+            .unwrap();
     }
 }

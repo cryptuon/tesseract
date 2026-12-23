@@ -26,6 +26,8 @@ port = 9090
 # Enable only the chains you want to support
 
 [chains.ethereum]
+start_block = 0  # Set to the contract deployment block
+read_tag = "safe"
 chain_id = 1
 name = "Ethereum Mainnet"
 rpc_urls = [

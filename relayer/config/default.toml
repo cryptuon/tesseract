@@ -39,15 +39,20 @@ port = 9090
 # - chain_id: Numeric chain ID
 # - name: Human-readable name
 # - rpc_urls: List of RPC endpoints (primary + fallbacks)
-# - ws_url: WebSocket URL for event streaming
+# - ws_url: Optional WebSocket URL (the listener currently polls over HTTP)
 # - contract_address: TesseractBuffer contract address
 # - coordinator_address: AtomicSwapCoordinator contract address
+# - start_block: First block to scan, inclusive. Set to the deployment block (default 0).
+# - read_tag: "safe" (default), "finalized", or "latest". For "latest" the
+#   listener scans only through the head minus confirmation_blocks.
 # - confirmation_blocks: Blocks to wait for finality
 # - gas_price_strategy: "legacy", "eip1559", or "optimism"
 # - max_gas_price_gwei: Maximum gas price willing to pay
 # - enabled: Whether to enable this chain
 
 [chains.ethereum]
+start_block = 0  # Set to the contract deployment block
+read_tag = "safe"
 chain_id = 1
 name = "Ethereum Mainnet"
 rpc_urls = [

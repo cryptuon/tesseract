@@ -59,10 +59,23 @@ pub struct ChainConfig {
     pub ws_url: Option<String>,
     pub contract_address: String,
     pub coordinator_address: String,
+    #[serde(default)]
+    pub start_block: u64,
+    #[serde(default)]
+    pub read_tag: ReadTag,
     pub confirmation_blocks: u64,
     pub gas_price_strategy: GasPriceStrategy,
     pub max_gas_price_gwei: u64,
     pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ReadTag {
+    Latest,
+    #[default]
+    Safe,
+    Finalized,
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]
