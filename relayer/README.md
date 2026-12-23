@@ -92,13 +92,26 @@ confirmation_blocks = 0  # Instant finality
 max_retries = 3
 retry_delay_ms = 1000
 health_check_interval_secs = 30
+
+[wallet]
+keystore_path = "./keystore/relayer.json"
+keystore_password_env = "RELAYER_KEYSTORE_PASSWORD"
 ```
+
+Provide the encrypted keystore and set its password in the named environment
+variable. Keep the password out of TOML. If the keystore cannot be decrypted,
+startup fails. For development, omit `keystore_path` to load a hex key from
+`private_key_env` (defaults to `RELAYER_PRIVATE_KEY`).
+
+Longer term, a KMS or remote signer would keep the signing key outside the
+relayer process. Neither is implemented yet.
 
 ### Run
 
 ```bash
 # Set environment variables
-export RELAYER_PRIVATE_KEY="0x..."
+read -rs -p "Keystore password: " RELAYER_KEYSTORE_PASSWORD
+export RELAYER_KEYSTORE_PASSWORD
 export DATABASE_URL="postgres://..."
 
 # Run relayer
@@ -114,7 +127,8 @@ RUST_LOG=info,tesseract_relayer=debug cargo run --release
 
 | Variable | Description | Required |
 |----------|-------------|----------|
-| `RELAYER_PRIVATE_KEY` | Hex-encoded private key | Yes |
+| `RELAYER_KEYSTORE_PASSWORD` | Default password variable for `keystore_password_env` | With a keystore |
+| `RELAYER_PRIVATE_KEY` | Default hex key variable for `private_key_env` | Without a keystore |
 | `DATABASE_URL` | PostgreSQL connection string | Yes |
 | `TESSERACT_CONFIG` | Path to config file | No (default: `config/default.toml`) |
 | `RUST_LOG` | Logging level | No |
