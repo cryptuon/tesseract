@@ -126,15 +126,13 @@ impl StateManager {
     }
 
     /// Get block checkpoint for a chain
-    pub async fn get_checkpoint(&self, chain_id: u64) -> RelayerResult<u64> {
+    pub async fn get_checkpoint(&self, chain_id: u64) -> RelayerResult<Option<u64>> {
         let row = sqlx::query("SELECT block_number FROM chain_checkpoints WHERE chain_id = $1")
             .bind(chain_id as i64)
             .fetch_optional(&self.pool)
             .await?;
 
-        Ok(row
-            .map(|r| r.get::<i64, _>("block_number") as u64)
-            .unwrap_or(0))
+        Ok(row.map(|r| r.get::<i64, _>("block_number") as u64))
     }
 
     /// Save block checkpoint for a chain

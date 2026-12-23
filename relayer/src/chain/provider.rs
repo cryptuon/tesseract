@@ -162,10 +162,15 @@ impl ChainProvider {
             })
     }
 
-    /// Get logs for a filter
-    pub async fn get_logs(&self, filter: &Filter) -> RelayerResult<Vec<Log>> {
+    /// Retry the entire poll on the same endpoint for both head and logs.
+    pub async fn poll_logs(
+        &self,
+        address: Address,
+        checkpoint: Option<u64>,
+    ) -> RelayerResult<Option<(u64, Vec<Log>)>> {
         for _ in 0..self.http_providers.len() {
-            match self.http().get_logs(filter).await {
+            match super::listener::poll_batch(self.http(), &self.config, address, checkpoint).await
+            {
                 Ok(logs) => return Ok(logs),
                 Err(e) => {
                     warn!(
