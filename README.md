@@ -40,8 +40,8 @@ It is for agents, intent solvers and DeFi protocols that act across several L2s 
 
 | | |
 |---|---|
-| **Works** | Vyper contracts compile (Vyper 0.3.10); `TesseractBuffer` commit-reveal, 2-block resolution delay, swap groups and group expiry, unit-tested on py-evm in CI. Relayer builds, decodes buffer events ([#46](https://github.com/cryptuon/tesseract/pull/46)) and dispatches calls to the origin chain ([#53](https://github.com/cryptuon/tesseract/pull/53)), with unit tests. |
-| **In progress** | Failure/refund paths for single transactions ([#5](https://github.com/cryptuon/tesseract/issues/5)); relayer listener starts at block 0 and ignores reorgs ([#30](https://github.com/cryptuon/tesseract/issues/30)); relayer wallet config ([#31](https://github.com/cryptuon/tesseract/issues/31)); two-chain Anvil integration test in CI ([#37](https://github.com/cryptuon/tesseract/issues/37)); Vyper 0.4 port ([#21](https://github.com/cryptuon/tesseract/issues/21)). |
+| **Works** | Vyper contracts compile (Vyper 0.3.10); `TesseractBuffer` commit-reveal, 2-block resolution delay, swap groups and group expiry, unit-tested on py-evm in CI. Relayer builds, decodes buffer events ([#46](https://github.com/cryptuon/tesseract/pull/46)) and dispatches calls to the origin chain ([#53](https://github.com/cryptuon/tesseract/pull/53)); listener starts at the deployment block, reads `safe`/`finalized` heads, skips removed logs and resumes from checkpoints ([#100](https://github.com/cryptuon/tesseract/pull/100)); wallet config (encrypted keystore or a named key env var) is honoured ([#101](https://github.com/cryptuon/tesseract/pull/101)); all with unit tests. |
+| **In progress** | Failure/refund paths for single transactions ([#5](https://github.com/cryptuon/tesseract/issues/5)); two-chain Anvil integration test in CI ([#37](https://github.com/cryptuon/tesseract/issues/37)); Vyper 0.4 port ([#21](https://github.com/cryptuon/tesseract/issues/21)). |
 | **Planned** | ERC-7888 storage-proof readiness instead of trusting `RESOLVE_ROLE` ([#57](https://github.com/cryptuon/tesseract/issues/57)); ERC-7683 / Open Intents Framework settlement ([#41](https://github.com/cryptuon/tesseract/issues/41), [#58](https://github.com/cryptuon/tesseract/issues/58)); first testnet pair; audit. |
 | **None yet** | Testnet deployment, security audit, gas/latency benchmarks ([#11](https://github.com/cryptuon/tesseract/issues/11)). |
 
@@ -100,7 +100,7 @@ The relayer also has `chain/provider.rs` (WebSocket + HTTP failover), `chain/fin
 | Swap groups (up to 4 legs per buffer), group-wide expiry | ✅ works | [`contracts/TesseractBuffer.vy`](contracts/TesseractBuffer.vy) |
 | Dependencies (a leg waits for another to be READY) | ✅ works | [`contracts/TesseractBuffer.vy`](contracts/TesseractBuffer.vy) |
 | Pause, circuit breaker, role-based access | ✅ works | [`contracts/TesseractBuffer.vy`](contracts/TesseractBuffer.vy) |
-| Order book with partial fills and slippage bounds | 🚧 in progress ([#32](https://github.com/cryptuon/tesseract/issues/32), [#34](https://github.com/cryptuon/tesseract/issues/34)) | [`contracts/AtomicSwapCoordinator.vy`](contracts/AtomicSwapCoordinator.vy) |
+| Order book with partial fills and slippage bounds | 🚧 in progress (completion restricted to operators, one reward per order, refunds only to participants: [#85](https://github.com/cryptuon/tesseract/pull/85); staker discount and fee preview still open: [#34](https://github.com/cryptuon/tesseract/issues/34)) | [`contracts/AtomicSwapCoordinator.vy`](contracts/AtomicSwapCoordinator.vy) |
 | Refunds for single (ungrouped) transactions | 🚧 in progress ([#5](https://github.com/cryptuon/tesseract/issues/5)) | [`contracts/TesseractBuffer.vy`](contracts/TesseractBuffer.vy) |
 | Rust relayer: event decoding, resolve/execute/expire dispatch | 🚧 in progress (not validated on live chains) | [`relayer/`](relayer/) |
 | Two-chain integration tests on Anvil | 🚧 in progress (not in CI, [#37](https://github.com/cryptuon/tesseract/issues/37)) | [`tests/integration/`](tests/integration/) |
@@ -224,6 +224,8 @@ The earlier token design for Tesseract (TESS allocations, staking returns and ho
 
 - Multi-chain provider with WebSocket + HTTP failover, finality tracking and nonce management modules.
 - Event decoding and resolve/execute/expire calldata are wired; the coordinator resolves buffered legs on the origin chain after dependency readiness and the 2-block delay, executes ready swap groups, and expires timed-out groups.
+- The listener starts at the configured deployment block, reads `safe` heads by default (or `finalized`, or `latest` with a confirmation delay), skips removed logs and resumes from persisted checkpoints ([#100](https://github.com/cryptuon/tesseract/pull/100)). Deployment block numbers in the shipped config are placeholders until a testnet deployment exists.
+- Signing key comes from an encrypted keystore (`keystore_path` + `keystore_password_env`) or a hex key in the env var named by `private_key_env` ([#101](https://github.com/cryptuon/tesseract/pull/101)).
 - Not proven end-to-end yet; runtime wiring and live-chain validation are still pending.
 - Built with [ethers-rs](https://github.com/gakonst/ethers-rs) (deprecated upstream; alloy migration tracked in [#8](https://github.com/cryptuon/tesseract/issues/8)). Setup: [relayer/README.md](relayer/README.md).
 - Terraform for an AWS deployment and Prometheus/Grafana config are included but have not been used for a live deployment.
@@ -368,7 +370,7 @@ See the [production checklist](docs/PRODUCTION_DEPLOYMENT_CHECKLIST.md) for what
 
 ### Security
 
-Not audited. Report findings as public issues with the `security` label, or privately when they must stay private; see [SECURITY.md](SECURITY.md) and the [security guidelines](docs/SECURITY_GUIDELINES.md). The relayer design uses AWS Secrets Manager for keys and Prometheus/Grafana/PagerDuty for alerting; today the relayer only reads a plaintext env key ([#31](https://github.com/cryptuon/tesseract/issues/31)).
+Not audited. Report findings as public issues with the `security` label, or privately when they must stay private; see [SECURITY.md](SECURITY.md) and the [security guidelines](docs/SECURITY_GUIDELINES.md). The relayer design uses AWS Secrets Manager for keys and Prometheus/Grafana/PagerDuty for alerting; today the relayer reads an encrypted keystore or a hex key from an env var ([#101](https://github.com/cryptuon/tesseract/pull/101)); Secrets Manager/KMS signing is not implemented.
 
 ### Performance
 
