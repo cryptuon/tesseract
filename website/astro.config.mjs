@@ -1,7 +1,7 @@
 // @ts-check
 import { defineConfig } from 'astro/config';
 import vue from '@astrojs/vue';
-import tailwind from '@astrojs/tailwind';
+import tailwindcss from '@tailwindcss/vite';
 import sitemap from '@astrojs/sitemap';
 import mdx from '@astrojs/mdx';
 import { fileURLToPath } from 'url';
@@ -14,7 +14,6 @@ export default defineConfig({
   site: 'https://tesseract.io',
   integrations: [
     vue(),
-    tailwind(),
     sitemap({
       filter: (page) => !page.includes('/dashboard'),
       changefreq: 'weekly',
@@ -23,6 +22,7 @@ export default defineConfig({
     mdx(),
   ],
   vite: {
+    plugins: [tailwindcss()],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, './src'),
