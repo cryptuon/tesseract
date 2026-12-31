@@ -11,6 +11,28 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 use tokio::sync::RwLock;
 use tracing::{debug, error, info, warn};
+use url::Url;
+
+/// Reduce an RPC URL to scheme, host and port for logging.
+///
+/// Providers such as Alchemy and Infura put the API key in the path, and other
+/// endpoints use the query string or userinfo, so all of those are dropped.
+fn redact_url(raw: &str) -> String {
+    match Url::parse(raw) {
+        Ok(url) => {
+            let host = url.host_str().unwrap_or("");
+            let port = url.port().map(|p| format!(":{p}")).unwrap_or_default();
+            let dropped = !url.username().is_empty()
+                || url.password().is_some()
+                || url.path() != "/"
+                || url.query().is_some()
+                || url.fragment().is_some();
+            let suffix = if dropped { "/<redacted>" } else { "" };
+            format!("{}://{}{}{}", url.scheme(), host, port, suffix)
+        }
+        Err(_) => "<unparseable url>".to_string(),
+    }
+}
 
 /// Multi-provider wrapper with automatic failover
 pub struct ChainProvider {
@@ -37,10 +59,14 @@ impl ChainProvider {
                 Ok(provider) => {
                     let provider = provider.interval(Duration::from_millis(100));
                     http_providers.push(provider);
-                    debug!("Added HTTP provider for chain {}: {}", config.chain_id, url);
+                    debug!(
+                        "Added HTTP provider for chain {}: {}",
+                        config.chain_id,
+                        redact_url(url)
+                    );
                 }
                 Err(e) => {
-                    warn!("Failed to create provider for {}: {}", url, e);
+                    warn!("Failed to create provider for {}: {}", redact_url(url), e);
                 }
             }
         }
@@ -525,6 +551,65 @@ impl BufferedTransactionInfo {
 
 #[cfg(test)]
 mod tests {
+
+    mod url_logging {
+        use super::super::ChainProvider;
+        use crate::config::{ChainConfig, GasPriceStrategy, ReadTag};
+        use std::io::Write;
+        use std::sync::{Arc, Mutex};
+
+        #[derive(Clone, Default)]
+        struct Captured(Arc<Mutex<Vec<u8>>>);
+
+        impl Write for Captured {
+            fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(buf);
+                Ok(buf.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+
+        #[tokio::test]
+        async fn provider_logs_do_not_contain_rpc_secrets() {
+            let captured = Captured::default();
+            let writer = captured.clone();
+            let subscriber = tracing_subscriber::fmt()
+                .with_max_level(tracing::Level::TRACE)
+                .with_ansi(false)
+                .with_writer(move || writer.clone())
+                .finish();
+            let _guard = tracing::subscriber::set_default(subscriber);
+
+            let config = ChainConfig {
+                chain_id: 1,
+                name: "test".to_string(),
+                rpc_urls: vec![
+                    "http://user:pw-SECRET1@127.0.0.1:1/v2/key-SECRET2?apikey=key-SECRET3"
+                        .to_string(),
+                    "no scheme key-SECRET4".to_string(),
+                ],
+                ws_url: Some("ws://127.0.0.1:1/v2/key-SECRET5".to_string()),
+                contract_address: String::new(),
+                coordinator_address: String::new(),
+                start_block: 0,
+                read_tag: ReadTag::default(),
+                confirmation_blocks: 1,
+                gas_price_strategy: GasPriceStrategy::Legacy,
+                max_gas_price_gwei: 1,
+                enabled: true,
+            };
+            let _ = ChainProvider::new(config).await;
+
+            let logs = String::from_utf8(captured.0.lock().unwrap().clone()).unwrap();
+            assert!(
+                logs.contains("http://127.0.0.1:1/<redacted>"),
+                "host should still be logged: {logs}"
+            );
+            assert!(!logs.contains("SECRET"), "secret leaked into logs: {logs}");
+        }
+    }
     use super::BufferedTransactionInfo;
     use ethers::abi::{encode, Token};
     use ethers::types::{Address, U256};
