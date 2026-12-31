@@ -210,15 +210,70 @@ impl NonceManager {
         Ok(nonce.as_u64())
     }
 
-    /// Get pending count for a chain
+    /// Get pending count for a chain (0 if the chain is not initialized)
     #[allow(dead_code)] // Scaffolded observability helper.
     pub async fn pending_count(&self, chain_id: u64) -> usize {
-        self.chain_state
-            .get(&chain_id)
-            .map(|_s| {
-                // Can't await in map, so use blocking
-                0 // Simplified - in production we'd use proper async
-            })
-            .unwrap_or(0)
+        match self.chain_state.get(&chain_id) {
+            Some(state) => state.lock().await.pending.len(),
+            None => 0,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A manager with nonce state for the given chains, without an RPC connection
+    fn manager_with_chains(chain_ids: &[u64]) -> NonceManager {
+        let manager = NonceManager::new(Address::zero());
+        for &chain_id in chain_ids {
+            let state = ChainNonceState {
+                current: 0,
+                pending: DashMap::new(),
+                confirmed: 0,
+            };
+            manager.chain_state.insert(chain_id, Mutex::new(state));
+        }
+        manager
+    }
+
+    #[tokio::test]
+    async fn pending_count_is_zero_without_pending_transactions() {
+        let manager = manager_with_chains(&[1]);
+
+        assert_eq!(manager.pending_count(1).await, 0);
+        assert_eq!(manager.pending_count(999).await, 0);
+    }
+
+    #[tokio::test]
+    async fn pending_count_counts_nonces_not_hashes() {
+        let manager = manager_with_chains(&[1]);
+
+        manager.mark_pending(1, 0, "0xaa").await.unwrap();
+        manager.mark_pending(1, 1, "0xbb").await.unwrap();
+        assert_eq!(manager.pending_count(1).await, 2);
+
+        // A replacement transaction keeps its nonce
+        manager.mark_pending(1, 1, "0xcc").await.unwrap();
+        assert_eq!(manager.pending_count(1).await, 2);
+    }
+
+    #[tokio::test]
+    async fn confirming_or_releasing_reduces_only_that_chain() {
+        let manager = manager_with_chains(&[1, 2]);
+        for chain_id in [1, 2] {
+            for hash in ["0xaa", "0xbb"] {
+                let nonce = manager.get_nonce(chain_id).await.unwrap();
+                manager.mark_pending(chain_id, nonce, hash).await.unwrap();
+            }
+        }
+
+        manager.confirm_nonce(1, 0).await.unwrap();
+        assert_eq!(manager.pending_count(1).await, 1);
+
+        manager.release_nonce(1, 1).await.unwrap();
+        assert_eq!(manager.pending_count(1).await, 0);
+        assert_eq!(manager.pending_count(2).await, 2);
     }
 }

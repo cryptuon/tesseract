@@ -34,5 +34,7 @@ No version has been tagged yet. This section describes the project as it stands 
 - Relayer coordination lifecycle and origin-chain dispatch (#53).
 - `DependencyGraph` cleanup underflow on future timestamps (#43).
 - Unset enum state is detected with `empty()`.
+- Relayer reports the pending nonce count for each chain; `NonceManager::pending_count`
+  always returned 0 before (#81).
 
 [Unreleased]: https://github.com/cryptuon/tesseract/commits/main
