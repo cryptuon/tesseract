@@ -23,7 +23,7 @@
     "viem": "^2.58.15",
     "@wagmi/core": "^3.6.10",
     "@wagmi/connectors": "^8.2.5",
-    "chart.js": "^4.6.3",
+    "chart.js": "^4.6.4",
     "vue-chartjs": "^5.3.7",
     "@headlessui/vue": "^1.7.23",
     "@heroicons/vue": "^2.2.0",
