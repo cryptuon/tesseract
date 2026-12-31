@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: "If you use Tesseract in your research, please cite the paper it is based on."
+title: Tesseract
+type: software
+authors:
+  - family-names: Sarkar
+    given-names: Dipankar
+    affiliation: Cryptuon Research
+repository-code: "https://github.com/cryptuon/tesseract"
+license: MIT
+preferred-citation:
+  type: article
+  title: "Towards Universal Atomic Composability: A Formal Model for Multi-Rollup Environments on Ethereum"
+  authors:
+    - family-names: Sarkar
+      given-names: Dipankar
+      affiliation: Cryptuon Research
+  year: 2023
+  month: 11
+  journal: "arXiv preprint arXiv:2311.00422"
+  url: "https://arxiv.org/abs/2311.00422"
+  repository: "https://github.com/sarkar-dipankar/tesseract-paper"

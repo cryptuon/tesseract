@@ -166,7 +166,7 @@ See the [org-wide contributors wall](https://github.com/cryptuon/.github/blob/ma
 
 ## Research
 
-- **Paper:** *Towards Universal Atomic Composability: A Formal Model for Multi-Rollup Environments on Ethereum*, Dipankar Sarkar, Cryptuon Research ([arXiv:2311.00422](https://arxiv.org/abs/2311.00422), source in [sarkar-dipankar/tesseract-paper](https://github.com/sarkar-dipankar/tesseract-paper)). Mapping the formal model to the code and adding `CITATION.cff` is tracked in [#64](https://github.com/cryptuon/tesseract/issues/64).
+- **Paper:** *Towards Universal Atomic Composability: A Formal Model for Multi-Rollup Environments on Ethereum*, Dipankar Sarkar, Cryptuon Research ([arXiv:2311.00422](https://arxiv.org/abs/2311.00422), source in [sarkar-dipankar/tesseract-paper](https://github.com/sarkar-dipankar/tesseract-paper)). [docs/paper-mapping.md](docs/paper-mapping.md) shows which parts of the formal model the code implements.
 - **Related work:** [CRATE: Cross-Rollup Atomic Transaction Execution](https://arxiv.org/abs/2502.04659).
 - **Open questions:** safety and liveness across rollups with different finality ([#42](https://github.com/cryptuon/tesseract/issues/42)), the cost and value of the commit-reveal window ([#44](https://github.com/cryptuon/tesseract/issues/44)), a formal model of the buffer state machine ([#45](https://github.com/cryptuon/tesseract/issues/45)).
 - The pitch deck is historical material in [docs/a16z-startup-school/](docs/a16z-startup-school/).
