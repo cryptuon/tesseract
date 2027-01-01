@@ -4,11 +4,12 @@
   "version": "1.0.0",
   "description": "Tesseract Protocol - Cross-Rollup Atomic Swaps Marketing Website",
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=22.23.4"
   },
   "scripts": {
     "dev": "astro dev",
     "build": "astro build",
+    "check": "astro sync && tsc --noEmit && node --test tests/*.test.mjs",
     "preview": "astro preview",
     "astro": "astro"
   },

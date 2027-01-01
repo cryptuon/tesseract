@@ -1,21 +1,16 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue';
+import { ref } from 'vue';
 import ChainStatusCard from './ChainStatusCard.vue';
 import TransactionStats from './TransactionStats.vue';
 import RelayerHealth from './RelayerHealth.vue';
-import { useRelayerAPI } from '@/composables/useRelayerAPI';
+import { API_URL } from '../../../lib/api.ts';
+import { useRelayerAPI } from '../../../composables/useRelayerAPI.ts';
 
 const { status, stats, chainHealth, loading, error, isConnected } = useRelayerAPI({
   pollInterval: 10000,
 });
 
 const activeTab = ref<'overview' | 'chains' | 'transactions'>('overview');
-
-// API URL for display (can't use import.meta directly in template)
-const apiUrl = computed(() => {
-  // @ts-ignore
-  return import.meta.env?.PUBLIC_API_URL || 'http://localhost:8080';
-});
 </script>
 
 <template>
@@ -203,7 +198,7 @@ const apiUrl = computed(() => {
         Could not connect to the Tesseract relayer. Please check your connection settings.
       </p>
       <p class="text-sm text-gray-400 dark:text-gray-500">
-        API endpoint: {{ apiUrl }}
+        API endpoint: {{ API_URL }}
       </p>
     </div>
   </div>

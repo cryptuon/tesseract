@@ -4,9 +4,9 @@ Marketing website and live dashboard for the Tesseract cross-rollup atomic swap 
 
 ## Tech Stack
 
-- **Framework**: [Astro](https://astro.build/) 5.x with static site generation
+- **Framework**: [Astro](https://astro.build/) 7.x with static site generation
 - **UI Components**: [Vue.js](https://vuejs.org/) 3.x islands for interactive features
-- **Styling**: [TailwindCSS](https://tailwindcss.com/) 3.x with custom design system
+- **Styling**: [TailwindCSS](https://tailwindcss.com/) 4.x with custom design system
 - **Deployment**: Docker + Nginx, CapRover-ready
 
 ## Features
@@ -20,16 +20,19 @@ Marketing website and live dashboard for the Tesseract cross-rollup atomic swap 
 
 ## Commands
 
+Use Node.js 22.23.4 or newer. Both Docker builds use Node.js 24.
+
 | Command           | Action                                      |
 | :---------------- | :------------------------------------------ |
-| `npm install`     | Install dependencies                        |
+| `npm ci`          | Install dependencies                        |
+| `npm run check`   | Check TypeScript and run offline relayer client tests |
 | `npm run dev`     | Start dev server at `localhost:4321`        |
 | `npm run build`   | Build production site to `./dist/`          |
 | `npm run preview` | Preview production build locally            |
 
 ## Environment Variables
 
-Create a `.env` file based on `.env.example`:
+Development connects to `http://localhost:8080`. Production uses the same-origin `/api` proxy. To override these defaults, set the following variables before starting the dev server or building the site.
 
 ```bash
 PUBLIC_API_URL=http://localhost:8080      # Relayer API endpoint

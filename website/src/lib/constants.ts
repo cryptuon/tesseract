@@ -14,6 +14,7 @@ export const NETWORKS: NetworkInfo[] = [
   { chainId: 42161, name: 'Arbitrum', shortName: 'ARB', iconColor: '#28A0F0', testnet: false },
   { chainId: 10, name: 'Optimism', shortName: 'OP', iconColor: '#FF0420', testnet: false },
   { chainId: 8453, name: 'Base', shortName: 'BASE', iconColor: '#0052FF', testnet: false },
+  { chainId: 43114, name: 'Avalanche C-Chain', shortName: 'AVAX', iconColor: '#E84142', testnet: false },
   { chainId: 11155111, name: 'Sepolia Testnet', shortName: 'SEP', iconColor: '#627EEA', testnet: true },
   { chainId: 80002, name: 'Polygon Amoy', shortName: 'AMOY', iconColor: '#8247E5', testnet: true },
   { chainId: 421614, name: 'Arbitrum Sepolia', shortName: 'ARB-S', iconColor: '#28A0F0', testnet: true },
