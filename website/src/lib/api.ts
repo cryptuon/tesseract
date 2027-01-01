@@ -32,7 +32,12 @@ export interface HealthResponse {
   version: string;
 }
 
-export const API_URL: string = import.meta.env.PUBLIC_API_URL || 'http://localhost:8080';
+export function resolveApiUrl(configured: string | undefined, dev: boolean): string {
+  const base = configured?.trim() || (dev ? 'http://localhost:8080' : '/api');
+  return base.replace(/\/+$/, '');
+}
+
+export const API_URL = resolveApiUrl(import.meta.env?.PUBLIC_API_URL, import.meta.env?.DEV ?? false);
 
 async function get<T>(path: string, acceptStatus: number[] = []): Promise<T> {
   const response = await fetch(`${API_URL}${path}`, { headers: { Accept: 'application/json' } });
@@ -42,7 +47,7 @@ async function get<T>(path: string, acceptStatus: number[] = []): Promise<T> {
   return (await response.json()) as T;
 }
 
-const api = {
+export const api = {
   health: () => get<HealthResponse>('/health'),
   // /ready answers 503 with the same body while a chain or the database is down.
   ready: () => get<ReadinessResponse>('/ready', [503]),
